@@ -1421,7 +1421,7 @@ const fill = new THREE.DirectionalLight(0xffe2cc, 0.45); fill.position.set(0.9, 
 for (const l of [key, rim, fill]) { l.target.position.set(0, 0, -1); camera.add(l.target); }
 
 const xrayMat = new THREE.ShaderMaterial({
-  uniforms: { uColor: { value: new THREE.Color('#6fd3ff') }, uTime: { value: 0 } },
+  uniforms: { uColor: { value: new THREE.Color('#6fd3ff') }, uTime: { value: 0 }, uDim: { value: 1 } },
   vertexShader: `
     varying vec3 vN; varying vec3 vV; varying float vY;
     void main(){
@@ -1431,7 +1431,7 @@ const xrayMat = new THREE.ShaderMaterial({
       gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: `
-    uniform vec3 uColor; uniform float uTime;
+    uniform vec3 uColor; uniform float uTime; uniform float uDim;
     varying vec3 vN; varying vec3 vV; varying float vY;
     void main(){
       float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
@@ -1439,7 +1439,7 @@ const xrayMat = new THREE.ShaderMaterial({
       float scanY = mod(uTime * 0.32, 2.6) - 0.3;
       float band = exp(-pow((vY - scanY) * 28.0, 2.0));
       float a = 0.018 + rim * 0.5 + band * 0.14;
-      gl_FragColor = vec4(uColor * (0.3 + rim * 1.3 + band * 1.2), a);
+      gl_FragColor = vec4(uColor * (0.3 + rim * 1.3 + band * 1.2), a * uDim);
     }`,
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide
 });
@@ -2001,6 +2001,8 @@ function render() {
     if (st) r.sprite.material.color.set(sevColor(st.severity));
     r.mats.forEach(m => m.emissive.copy(st ? new THREE.Color(sevColor(st.severity)) : m.userData.baseEmissive));
   }
+  if (realistic) setRealisticMode(mode);
+  applyFocus();
   buildLabels();
 }
 
@@ -2014,7 +2016,7 @@ $('list').addEventListener('click', e => {
   if (del) { state.items = state.items.filter(c => c.uid !== +del.dataset.del); if (selected === +del.dataset.del) selected = null; render(); return; }
   if (row) selectItem(+row.dataset.uid);
 });
-$('clearAll').onclick = () => { state.items = []; selected = null; render(); resetView(); };
+$('clearAll').onclick = () => { state.items = []; selected = null; tappedRegion = null; render(); resetView(); };
 
 // Code entry: paste many codes, or search by words
 const codeIn = $('codeIn'), preview = $('preview'), sugg = $('sugg');
@@ -2097,7 +2099,40 @@ $('expBtn').onclick = async () => {
 function flash(el, txt) { const o = el.textContent; el.textContent = txt; setTimeout(() => el.textContent = o, 1200); }
 $('pName').addEventListener('input', e => state.name = e.target.textContent);
 
+
+/* ---------- selection focus: fade everything that covers the selected structures ---------- */
+let tappedRegion = null;
+const FADE = 0.07;
+function selRegionsNow() {
+  if (selected) { const it = state.items.find(c => c.uid === selected); if (it) return it.res.regions; }
+  return tappedRegion ? [tappedRegion] : null;
+}
+function fadeMat(m, on, k = FADE) {
+  if (!m || m === xrayMat || !('opacity' in m)) return;
+  const u = m.userData;
+  if (u.baseOpacity === undefined) { u.baseOpacity = m.opacity; u.baseTransparent = m.transparent; u.baseDepthWrite = m.depthWrite; }
+  const t = on ? true : u.baseTransparent, o = on ? u.baseOpacity * k : u.baseOpacity, d = on ? false : u.baseDepthWrite;
+  if (m.transparent !== t) { m.transparent = t; m.needsUpdate = true; }
+  m.opacity = o; m.depthWrite = d;
+}
+function applyFocus() {
+  const sel = selRegionsNow(), active = !!(sel && sel.some(r => regions[r] && regions[r].meshes.length));
+  const all = realistic ? Object.values(layerMeshes).flat() : [...internals, ...alwaysOn];
+  const keep = new Set();
+  if (active) for (const r of sel) regions[r]?.mats.forEach(m => keep.add(m));
+  const seen = new Set();
+  for (const mesh of all) {
+    const m = mesh.material;
+    if (active && sel.includes(mesh.userData.region)) { mesh.visible = true; mesh.renderOrder = 6; }
+    else if (mesh.renderOrder === 6) mesh.renderOrder = 0;
+    if (seen.has(m)) continue; seen.add(m);
+    fadeMat(m, active && !keep.has(m));
+  }
+  fadeMat(skinMat, active, 0.14); fadeMat(garmentMat, active, 0.14);
+  xrayMat.uniforms.uDim.value = active ? 0.3 : 1;
+}
 function selectItem(uid) {
+  tappedRegion = null;
   selected = selected === uid ? null : uid; render();
   const it = state.items.find(c => c.uid === uid);
   if (selected && it) focusItem(it); else resetView();
@@ -2124,15 +2159,16 @@ document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = async () =
 });
 function setMode(m) {
   mode = m;
-  if (realistic) { setRealisticMode(m); return; }
+  if (realistic) { setRealisticMode(m); applyFocus(); return; }
   const mm = m === 'muscles' ? 'organs' : m;
   skinParts.forEach(p => { p.visible = mm !== 'organs'; p.material = mm === 'skin' ? skinMat : xrayMat; p.renderOrder = mm === 'skin' ? 0 : 10; });
   internals.forEach(p => p.visible = mm !== 'skin');
   alwaysOn.forEach(p => p.visible = true);
+  applyFocus();
 }
 $('bLabels').onclick = e => { showLabels = !showLabels; e.currentTarget.classList.toggle('on', showLabels); buildLabels(); };
 $('bRotate').onclick = e => { controls.autoRotate = !controls.autoRotate; e.currentTarget.classList.toggle('on', controls.autoRotate); };
-$('bReset').onclick = () => { selected = null; render(); resetView(); };
+$('bReset').onclick = () => { selected = null; tappedRegion = null; render(); resetView(); };
 
 let fly = null;
 function flyTo(target, dist) {
@@ -2202,9 +2238,10 @@ canvas.addEventListener('pointerup', e => {
   const r = canvas.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  const hit = mode === 'skin' ? null : ray.intersectObjects(pickables.filter(m => m.visible), false)[0];
-  if (!hit) { tip.style.display = 'none'; return; }
+  const hit = mode === 'skin' ? null : ray.intersectObjects(pickables.filter(m => m.visible && !(m.material.userData.baseOpacity !== undefined && m.material.opacity < m.material.userData.baseOpacity)), false)[0];
+  if (!hit) { tip.style.display = 'none'; if (tappedRegion || selected) { tappedRegion = null; selected = null; render(); } return; }
   const id = hit.object.userData.region, st = regionStatus()[id];
+  selected = null; tappedRegion = tappedRegion === id ? null : id; render();
   tip.innerHTML = `<h4>${REGION_NAMES[id]}</h4>` + (st ? st.list.map(it => `<div><span style="color:${sevColor(it.severity)}">●</span> ${it.res.code} — ${esc(titleOf(it.res))}</div>`).join('') : '<div>No codes mapped here</div>');
   tip.style.display = 'block';
   tip.style.left = Math.max(8, Math.min(e.clientX - r.left + 12, r.width - 290)) + 'px';
@@ -2232,7 +2269,7 @@ function tick() {
     if (k >= 1) fly = null;
   }
   controls.update();
-  const selRegions = selected ? state.items.find(c => c.uid === selected)?.res.regions || [] : null;
+  const selRegions = selRegionsNow();
   for (const [id, r] of Object.entries(regions)) {
     if (!r.active || !r.sprite) continue;
     const s = SEV[r.active], dim = selRegions && !selRegions.includes(id) ? 0.25 : 1;
