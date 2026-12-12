@@ -1844,7 +1844,7 @@ function addLayerMeshes(layer, meshes) {
     const ln = m.name.toLowerCase();
     if (/bladder/.test(ln) && !/gall/.test(ln) && (!LM.bladder || ln === 'urinary bladder')) LM.bladder = m.c.clone();
     if (/body of sternum/.test(ln)) LM.sternum = m.c.clone();
-    if (HIDDEN.has(m.name) || HIDE_RE.test(m.name) || (femaleMode && F_MALE_RE.test(m.name)) || (layer !== 'bone' && layer !== 'ligament' && inGroinBox(m.c))) { m.geo.dispose(); continue; }
+    if (HIDDEN.has(m.name) || HIDE_RE.test(m.name) || (femaleMode && F_MALE_RE.test(m.name)) || (layer !== 'bone' && layer !== 'ligament' && inGroinBox(m.c)) || (layer === 'organ' && /omentum|peritone|mesenter|mesocolon|mesoappendix/i.test(m.name))) { m.geo.dispose(); continue; }
     const { region, mat } = classify(layer, m);
     const k = (region || '-') + '|' + mat;
     if (!groups.has(k)) groups.set(k, { region, mat, geos: [] });
@@ -1992,7 +1992,7 @@ function addFemaleOrgans() {
   const prof = [[0.0001, -0.042], [0.0105, -0.042], [0.012, -0.03], [0.0098, -0.019], [0.0125, -0.009], [0.02, 0.006], [0.0245, 0.019], [0.0225, 0.03], [0.013, 0.0375], [0.0001, 0.0395]].map(([r, y]) => new THREE.Vector2(r, y));
   const repro = [place(new THREE.LatheGeometry(prof, 40), u, tilt, V(1, 1, 0.68))];
   const cx = local(0, -0.04, 0);
-  repro.push(tube([cx, cx.clone().add(V(0, -0.035, 0.008)), cx.clone().add(V(0, -0.075, 0.022))], 0.0095, 30));
+  repro.push(tube([cx, cx.clone().add(V(0, -0.022, 0.005)), cx.clone().add(V(0, -0.045, 0.012))], 0.0095, 30));
   for (const sd of [1, -1]) {
     const ov = local(sd * 0.055, 0.012, -0.022);
     repro.push(bumpy(place(new THREE.SphereGeometry(1, 28, 20), ov, [0, 0, sd * 0.5], V(0.0155, 0.0098, 0.0085)), 0.0009, 900));
