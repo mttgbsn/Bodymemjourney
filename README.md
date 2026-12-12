@@ -15,7 +15,7 @@ The page downloads the anatomical model at runtime from the [Acu361](https://git
 - Z-Anatomy - The libre 3D atlas of anatomy - CC-BY-SA 4.0
 - BodyParts3D - The Database Center for Life Science - CC-BY-SA 2.1 Japan
 
-The female view (Male/Female switch, or `&sex=F` in the address) uses the same detailed anatomy with male reproductive structures removed and schematic female reproductive organs and breast glands added. Its body surface is the HuBMAP Human Reference Atlas *3D Reference Organ Set for Female* by Kristen Browne and Heidi Schlehlein (CC BY 4.0, rescaled), from the compressed copy in [gunout/atlas-human](https://github.com/gunout/atlas-human).
+The female view (Male/Female switch, or `&sex=F` in the address) uses the same detailed anatomy. The body surface is reshaped into a female figure, male reproductive structures are removed, and illustrative female reproductive organs and breast glands are added.
 
 If a model cannot be downloaded, the page falls back to a simpler built-in body.
 
