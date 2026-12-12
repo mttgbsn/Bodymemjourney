@@ -1624,7 +1624,9 @@ const HIDDEN = new Set(['Corpus cavernosum of penis', 'Corpus spongiosum of peni
   'Urethra', 'Ductus deferens.l', 'Ductus deferens.r', 'External pudendal veins.l', 'External pudendal veins.r', 'Superficial external pudendal artery.l',
   'Superficial external pudendal artery.r', 'Right testicular artery.r', 'Left testicular artery', 'Right testicular vein', 'Left testicular vein',
   'Genital branch of genitofemoral nerve.l', 'Genital branch of genitofemoral nerve.r']);
-const HIDE_RE = /penis|scrot|testi(s|cular)|epididym|glans|prepuce|spermatic cord|pudendal/i;
+const HIDE_RE = /penis|penile|scrot|testi(s|cular)|epididym|glans|prepuce|foreskin|spermatic|pudendal|cavernos|spongios|dartos|tunica (albuginea|vaginalis)|cremaster/i;
+// anything centred in the external-genital box (in front of and below the pubic bone) is left out, whatever it is called
+const inGroinBox = c => Math.abs(c.x) < 0.05 && c.y > 0.715 && c.y < 0.845 && c.z > 0.02 && c.z < 0.13;
 const layerMeshes = {};
 let realistic = false, modelBase = null, muscleLoading = null, femaleMode = false;
 const LM = {};
@@ -1842,7 +1844,7 @@ function addLayerMeshes(layer, meshes) {
     const ln = m.name.toLowerCase();
     if (/bladder/.test(ln) && !/gall/.test(ln) && (!LM.bladder || ln === 'urinary bladder')) LM.bladder = m.c.clone();
     if (/body of sternum/.test(ln)) LM.sternum = m.c.clone();
-    if (HIDDEN.has(m.name) || HIDE_RE.test(m.name) || (femaleMode && F_MALE_RE.test(m.name))) { m.geo.dispose(); continue; }
+    if (HIDDEN.has(m.name) || HIDE_RE.test(m.name) || (femaleMode && F_MALE_RE.test(m.name)) || (layer !== 'bone' && layer !== 'ligament' && inGroinBox(m.c))) { m.geo.dispose(); continue; }
     const { region, mat } = classify(layer, m);
     const k = (region || '-') + '|' + mat;
     if (!groups.has(k)) groups.set(k, { region, mat, geos: [] });
@@ -2439,9 +2441,9 @@ function tick() {
     const s = SEV[r.active], dim = selRegions && !selRegions.includes(id) ? 0.25 : 1;
     const pulse = 0.5 + 0.5 * Math.sin(t * (1.5 + s.k * 1.8) + r.anchor.y * 9);
     r.mats.forEach(m => m.emissiveIntensity = (0.3 + pulse * 0.7) * dim);
-    const base = (0.12 + Math.min(r.size || 0.2, 0.5) * 0.55) * s.k * (mode === 'skin' ? 1.25 : 1);
+    const base = (0.09 + Math.min(r.size || 0.2, 0.3) * 0.5) * s.k * (mode === 'skin' ? 1.15 : 1);
     r.sprite.scale.setScalar(base * (0.85 + pulse * 0.3));
-    r.sprite.material.opacity = (mode === 'skin' ? 0.95 : 0.7) * dim;
+    r.sprite.material.opacity = (mode === 'skin' ? 0.7 : 0.4) * dim;
   }
   renderer.render(scene, camera);
   layoutLabels(stage.clientWidth, stage.clientHeight);
