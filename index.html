@@ -1,0 +1,2273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Body Health Map</title>
+<style>
+  :root{
+    --bg:#070b12; --panel:#0d1420; --panel2:#121b2a; --line:#1f2b3e; --text:#e6edf7; --muted:#8a9ab3;
+    --accent:#6fd3ff; --controlled:#3ccf91; --mild:#f2c94c; --moderate:#f2994a; --severe:#eb5757; --procedure:#9b8cff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;overflow:hidden}
+  #app{display:flex;height:100%}
+  #stage{position:relative;flex:1;min-width:0;background:radial-gradient(ellipse at 50% 40%,#13233a 0%,#0a121e 45%,#05080d 100%)}
+  #c{display:block;width:100%;height:100%;touch-action:none}
+  #overlay{position:absolute;inset:0;pointer-events:none}
+  #overlay svg{position:absolute;inset:0;width:100%;height:100%}
+  .lbl{position:absolute;pointer-events:auto;cursor:pointer;max-width:200px;padding:6px 9px;border-radius:8px;background:rgba(10,18,30,.82);border:1px solid rgba(255,255,255,.08);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font-size:12px;line-height:1.25;transform:translateY(-50%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .2s}
+  .lbl b{font-weight:600}
+  .lbl code{font:600 10.5px ui-monospace,Menlo,monospace;color:var(--muted);margin-right:5px}
+  .lbl small{display:block;color:var(--muted);font-size:10.5px;overflow:hidden;text-overflow:ellipsis}
+  .lbl i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px}
+  #hud{position:absolute;left:14px;bottom:36px;pointer-events:none}
+  #hud h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.3px}
+  #hud p{margin:2px 0 0;color:var(--muted);font-size:12px}
+  #viewbar{position:absolute;right:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .seg{display:flex;background:rgba(13,20,32,.85);border:1px solid var(--line);border-radius:9px;padding:2px}
+  .seg button,.ibtn{background:transparent;border:0;color:var(--muted);padding:6px 10px;border-radius:7px;font:inherit;font-size:12px;cursor:pointer}
+  .seg button.on{background:#1d2b42;color:var(--text)}
+  .ibtn{background:rgba(13,20,32,.85);border:1px solid var(--line)}
+  .ibtn.on{color:var(--accent);border-color:#24496a}
+  #tip{position:absolute;display:none;min-width:180px;max-width:280px;padding:10px 12px;border-radius:10px;background:rgba(10,16,27,.95);border:1px solid var(--line);font-size:12.5px;pointer-events:none;z-index:5}
+  #tip h4{margin:0 0 4px;font-size:13px}
+  #tip div{color:var(--muted);margin-top:3px}
+  #legend{position:absolute;left:14px;bottom:12px;display:flex;gap:10px;font-size:11px;color:var(--muted);pointer-events:none}
+  #legend span i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+
+  #panel{width:380px;flex:none;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .phead{padding:16px 16px 12px;border-bottom:1px solid var(--line)}
+  .pname{font-size:17px;font-weight:600;outline:none;border-radius:4px}
+  .pname:focus{background:var(--panel2)}
+  .pmeta{color:var(--muted);font-size:12px;margin-top:2px}
+  .chips{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+  .chip{font-size:11px;padding:3px 8px;border-radius:20px;border:1px solid var(--line);color:var(--muted)}
+  .chip b{color:var(--text)}
+  .pbody{flex:1;overflow:auto;padding:10px 12px 16px}
+  .sec{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:12px 4px 8px;display:flex;justify-content:space-between;align-items:center}
+  .sec a{color:var(--muted);text-transform:none;letter-spacing:0;cursor:pointer;text-decoration:underline}
+  .cond{display:flex;gap:10px;align-items:flex-start;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid transparent;margin-bottom:6px;cursor:pointer}
+  .cond:hover,.cond.sel{border-color:#27405f}
+  .cond .dot{width:10px;height:10px;border-radius:50%;margin-top:4px;flex:none;box-shadow:0 0 10px currentColor}
+  .cond .mid{flex:1;min-width:0}
+  .cond .nm{font-weight:600;overflow-wrap:anywhere}
+  .cond .cd{font:600 11px ui-monospace,Menlo,monospace;padding:1px 5px;border-radius:4px;background:#0a111c;border:1px solid var(--line);color:#b8c6dc;margin-right:6px}
+  .cond .sub{font-size:11.5px;color:var(--muted);margin-top:2px}
+  .cond .note{font-size:12px;color:#b8c6dc;margin-top:3px}
+  .cond .ab{font-size:11.5px;color:var(--muted);margin-top:5px;display:none}
+  .cond.sel .ab{display:block}
+  .pill{font-size:11px;padding:3px 8px;border-radius:20px;border:1px solid;cursor:pointer;white-space:nowrap;background:transparent;font-family:inherit}
+  .x{background:none;border:0;color:#5d6b82;font-size:16px;cursor:pointer;padding:0 2px;line-height:1}
+  .x:hover{color:var(--severe)}
+  .add{background:var(--panel2);border-radius:10px;padding:10px;display:grid;gap:8px;position:relative}
+  select,input,textarea{width:100%;background:#0a111c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:13px}
+  textarea{resize:vertical;min-height:38px}
+  .row{display:flex;gap:8px}
+  .btn{background:#1b5d86;color:#fff;border:0;border-radius:8px;padding:8px 12px;font:inherit;font-weight:600;cursor:pointer}
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--muted);font-weight:500}
+  .preview{font-size:12px;color:var(--muted);min-height:16px}
+  .preview b{color:var(--text)}
+  .preview.err{color:var(--severe)}
+  #sugg{position:absolute;left:10px;right:10px;top:52px;background:#0a111c;border:1px solid var(--line);border-radius:8px;max-height:240px;overflow:auto;z-index:4;display:none}
+  #sugg div{padding:7px 9px;font-size:12.5px;cursor:pointer;border-bottom:1px solid #141d2c}
+  #sugg div:hover{background:#13203a}
+  #sugg code{font:600 11px ui-monospace,Menlo,monospace;color:var(--accent);margin-right:6px}
+  .hint{font-size:11.5px;color:#6b7b94;line-height:1.45}
+  .foot{font-size:11px;color:#5d6b82;padding:10px 16px;border-top:1px solid var(--line)}
+  .foot a{color:#7d8ca5}
+  #hud #modelTag{color:#5f708a;font-size:11px}
+  .empty{color:var(--muted);font-size:12.5px;padding:8px 4px}
+  #loading{position:absolute;left:50%;top:45%;max-width:80%;transform:translateX(-50%);background:rgba(10,16,27,.85);border:1px solid var(--line);border-radius:10px;padding:10px 14px;color:var(--muted);font-size:12.5px;pointer-events:none;z-index:6}
+  .lbox{width:220px;text-align:center}
+  .ltrack{height:3px;background:#1a2738;border-radius:3px;margin-top:10px;overflow:hidden}
+  #lbar{height:100%;width:8%;background:var(--accent);transition:width .4s}
+
+  @media (max-width:760px){
+    #app{flex-direction:column}
+    #stage{flex:none;height:56%}
+    #panel{width:100%;flex:1;border-left:0;border-top:1px solid var(--line)}
+    .lbl{max-width:118px;font-size:11px;padding:4px 7px}
+    .lbl small,.lbl code{display:none}
+    #legend{display:none}
+    #hud h1{font-size:13px}
+    #hud p{display:none}
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="c"></canvas>
+    <div id="overlay"><svg id="lines"></svg></div>
+    <div id="loading"><div class="lbox"><div id="lmsg">Loading 3D engine… If this never changes, this viewer is blocking scripts or the internet: open the file in Chrome, Edge or Safari on a computer.</div><div class="ltrack"><div id="lbar"></div></div></div></div>
+    <div id="hud"><h1>Body Health Map</h1><p>Drag to rotate · pinch/scroll to zoom · tap an organ</p><p id="modelTag"></p></div>
+    <div id="viewbar">
+      <div class="seg" id="modeSeg">
+        <button data-m="xray" class="on">X-ray</button>
+        <button data-m="skin">Skin</button>
+        <button data-m="muscles" id="bMuscles">Muscles</button>
+        <button data-m="organs">Organs</button>
+      </div>
+      <button class="ibtn on" id="bLabels">Labels</button>
+      <button class="ibtn" id="bRotate">Rotate</button>
+      <button class="ibtn" id="bReset">Reset</button>
+    </div>
+    <div id="legend">
+      <span><i style="background:var(--controlled)"></i>Controlled</span>
+      <span><i style="background:var(--mild)"></i>Mild</span>
+      <span><i style="background:var(--moderate)"></i>Moderate</span>
+      <span><i style="background:var(--severe)"></i>Severe</span>
+      <span><i style="background:var(--procedure)"></i>Procedure (CPT)</span>
+    </div>
+    <div id="tip"></div>
+  </div>
+
+  <aside id="panel">
+    <div class="phead">
+      <div class="pname" id="pName" contenteditable="true" spellcheck="false"></div>
+      <div class="pmeta" id="pMeta"></div>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="pbody">
+      <div class="sec"><span>Diagnoses &amp; procedures</span><a id="clearAll">Clear all</a></div>
+      <div id="list"></div>
+
+      <div class="sec">Add codes</div>
+      <div class="add">
+        <textarea id="codeIn" rows="1" placeholder="ICD-10 or CPT — e.g. E11.65, M17.11, 27447 — or search &quot;diabetes&quot;" autocomplete="off" spellcheck="false"></textarea>
+        <div id="sugg"></div>
+        <div class="preview" id="preview">Paste one code or a whole list (comma, space or line separated).</div>
+        <div class="row">
+          <select id="addSev" style="flex:1" title="Severity (ICD-10 only)">
+            <option value="controlled">Controlled</option>
+            <option value="mild">Mild</option>
+            <option value="moderate" selected>Moderate</option>
+            <option value="severe">Severe</option>
+          </select>
+          <select id="addSide" style="flex:1" title="Side">
+            <option value="auto">Side: from code</option>
+            <option value="R">Right</option>
+            <option value="L">Left</option>
+            <option value="B">Both</option>
+          </select>
+        </div>
+        <input id="addNote" placeholder="Note (optional), e.g. A1c 7.8%">
+        <div class="row">
+          <button class="btn" id="addBtn" style="flex:1">Add</button>
+          <button class="btn ghost" id="loadBtn" title="Load a code description file">Load descriptions</button>
+          <button class="btn ghost" id="expBtn">Export</button>
+        </div>
+        <input type="file" id="fileIn" accept=".txt,.csv,.tsv" style="display:none">
+        <div class="hint" id="descInfo"></div>
+      </div>
+    </div>
+    <div class="foot">Illustrative visualization only. Not a diagnostic tool.<span id="attrib"></span></div>
+  </aside>
+</div>
+
+<script type="text/plain" id="anatomy-src">
+/* Signed-distance sculpting + narrow-band surface nets (no dependencies). */
+const smin = (a, b, k) => { if (k <= 0) return a < b ? a : b; const h = Math.max(k - Math.abs(a - b), 0) / k; return (a < b ? a : b) - h * h * k * 0.25; };
+const smax = (a, b, k) => -smin(-a, -b, k);
+
+function rotMat(rx = 0, ry = 0, rz = 0) {
+  const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
+  // R = Rz * Ry * Rx (row-major)
+  return [
+    cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx,
+    sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx,
+    -sy,     cy * sx,                cy * cx
+  ];
+}
+
+// Ellipsoid (approximate bound), optional rotation [rx,ry,rz]
+function ell(c, r, rot, k = 0.02, op = 'u') {
+  const R = rot ? rotMat(...rot) : null;
+  const [cx, cy, cz] = c, [a, b, d] = r, m = Math.max(a, b, d);
+  const ia = 1 / a, ib = 1 / b, id = 1 / d, ia2 = ia * ia, ib2 = ib * ib, id2 = id * id;
+  return { k, op, bb: [cx - m, cy - m, cz - m, cx + m, cy + m, cz + m], d: (x, y, z) => {
+    let px = x - cx, py = y - cy, pz = z - cz;
+    if (R) { const qx = R[0] * px + R[3] * py + R[6] * pz, qy = R[1] * px + R[4] * py + R[7] * pz, qz = R[2] * px + R[5] * py + R[8] * pz; px = qx; py = qy; pz = qz; }
+    const k0 = Math.sqrt(px * px * ia2 + py * py * ib2 + pz * pz * id2);
+    const k1 = Math.sqrt(px * px * ia2 * ia2 + py * py * ib2 * ib2 + pz * pz * id2 * id2);
+    return k1 < 1e-12 ? -Math.min(a, b, d) : k0 * (k0 - 1) / k1;
+  } };
+}
+
+// Round cone from a (radius r1) to b (radius r2)
+function cone(a, b, r1, r2 = r1, k = 0.02, op = 'u') {
+  const bax = b[0] - a[0], bay = b[1] - a[1], baz = b[2] - a[2];
+  const l2 = bax * bax + bay * bay + baz * baz, rr = r1 - r2, a2 = l2 - rr * rr, il2 = 1 / l2, m = Math.max(r1, r2);
+  const sr = Math.sign(rr);
+  return { k, op, bb: [Math.min(a[0], b[0]) - m, Math.min(a[1], b[1]) - m, Math.min(a[2], b[2]) - m, Math.max(a[0], b[0]) + m, Math.max(a[1], b[1]) + m, Math.max(a[2], b[2]) + m],
+    d: (x, y, z) => {
+      const pax = x - a[0], pay = y - a[1], paz = z - a[2];
+      const yy = pax * bax + pay * bay + paz * baz, zz = yy - l2;
+      const qx = pax * l2 - bax * yy, qy = pay * l2 - bay * yy, qz = paz * l2 - baz * yy;
+      const x2 = qx * qx + qy * qy + qz * qz, y2 = yy * yy * l2, z2 = zz * zz * l2;
+      const kk = sr * rr * rr * x2;
+      if (Math.sign(zz) * a2 * z2 > kk) return Math.sqrt(x2 + z2) * il2 - r2;
+      if (Math.sign(yy) * a2 * y2 < kk) return Math.sqrt(x2 + y2) * il2 - r1;
+      return (Math.sqrt(x2 * a2 * il2) + yy * rr) * il2 - r1;
+    } };
+}
+
+// Chain of round cones through points with radii
+function chain(pts, radii, k = 0.01, op = 'u') {
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) out.push(cone(pts[i], pts[i + 1], radii[i], radii[i + 1], k, op));
+  return out;
+}
+
+// Half-space keep side where n·(p - p0) <= 0  (use with op 'i')
+function plane(p0, n, k = 0.005) {
+  const l = Math.hypot(...n), nx = n[0] / l, ny = n[1] / l, nz = n[2] / l;
+  return { k, op: 'i', global: true, d: (x, y, z) => (x - p0[0]) * nx + (y - p0[1]) * ny + (z - p0[2]) * nz };
+}
+// Thin slab around a plane (use as subtraction for fissures)
+function slab(p0, n, half, bb, k = 0.001) {
+  const l = Math.hypot(...n), nx = n[0] / l, ny = n[1] / l, nz = n[2] / l;
+  return { k, op: 's', bb, d: (x, y, z) => Math.abs((x - p0[0]) * nx + (y - p0[1]) * ny + (z - p0[2]) * nz) - half };
+}
+
+function mirror(p) {
+  const d = p.d;
+  return { ...p, bb: p.bb ? [-p.bb[3], p.bb[1], p.bb[2], -p.bb[0], p.bb[4], p.bb[5]] : p.bb, d: (x, y, z) => d(-x, y, z) };
+}
+const both = list => [...list, ...list.map(mirror)];
+
+function makeField(prims, opts = {}) {
+  const U = prims.filter(p => p.op === 'u'), S = prims.filter(p => p.op === 's' && !p.global), I = prims.filter(p => p.op === 'i' && !p.global);
+  const G = prims.filter(p => p.global);
+  const M = opts.margin ?? 0.03, B = opts.bin ?? 0.04;
+  const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const p of U) for (let i = 0; i < 3; i++) { bb[i] = Math.min(bb[i], p.bb[i]); bb[i + 3] = Math.max(bb[i + 3], p.bb[i + 3]); }
+  const o = [bb[0] - M, bb[1] - M, bb[2] - M];
+  const nx = Math.ceil((bb[3] - bb[0] + 2 * M) / B) + 1, ny = Math.ceil((bb[4] - bb[1] + 2 * M) / B) + 1, nz = Math.ceil((bb[5] - bb[2] + 2 * M) / B) + 1;
+  const bins = new Array(nx * ny * nz);
+  const add = (p, list) => {
+    const e = M + p.k;
+    const i0 = Math.max(0, Math.floor((p.bb[0] - e - o[0]) / B)), i1 = Math.min(nx - 1, Math.floor((p.bb[3] + e - o[0]) / B));
+    const j0 = Math.max(0, Math.floor((p.bb[1] - e - o[1]) / B)), j1 = Math.min(ny - 1, Math.floor((p.bb[4] + e - o[1]) / B));
+    const k0 = Math.max(0, Math.floor((p.bb[2] - e - o[2]) / B)), k1 = Math.min(nz - 1, Math.floor((p.bb[5] + e - o[2]) / B));
+    for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const id = i + nx * (j + ny * k);
+      (bins[id] ??= { u: [], s: [], i: [] })[list].push(p);
+    }
+  };
+  U.forEach(p => add(p, 'u')); S.forEach(p => add(p, 's')); I.forEach(p => add(p, 'i'));
+  const disp = opts.disp;
+  const f = (x, y, z) => {
+    const i = Math.floor((x - o[0]) / B), j = Math.floor((y - o[1]) / B), k = Math.floor((z - o[2]) / B);
+    if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return M;
+    const bin = bins[i + nx * (j + ny * k)];
+    if (!bin || !bin.u.length) return M;
+    let d = 1e9;
+    for (const p of bin.u) d = smin(d, p.d(x, y, z), p.k);
+    if (d > M) return d;
+    for (const p of bin.s) d = smax(d, -p.d(x, y, z), p.k);
+    for (const p of bin.i) d = smax(d, p.d(x, y, z), p.k);
+    for (const p of G) d = p.op === 'i' ? smax(d, p.d(x, y, z), p.k) : smax(d, -p.d(x, y, z), p.k);
+    if (disp) d += disp(x, y, z);
+    return d;
+  };
+  f.bb = bb;
+  return f;
+}
+
+// Narrow-band naive surface nets
+function polygonize(f, h, opts = {}) {
+  const pad = 2 * h, bb = f.bb;
+  const ox = bb[0] - pad, oy = bb[1] - pad, oz = bb[2] - pad;
+  const NX = Math.ceil((bb[3] - bb[0] + 2 * pad) / h), NY = Math.ceil((bb[4] - bb[1] + 2 * pad) / h), NZ = Math.ceil((bb[5] - bb[2] + 2 * pad) / h);
+  const BS = 8, half = BS * h * 0.5 * Math.sqrt(3);
+  const vmap = new Map(), pos = [], cellKeys = [];
+  const edges = []; // [cellKey, axis, insideAtStart]
+  const V = new Float32Array((BS + 1) ** 3);
+  const S1 = BS + 1, S2 = S1 * S1;
+  const EDGE = [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
+  const COR = [[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]];
+  const cv = new Float32Array(8);
+  for (let bk = 0; bk < NZ; bk += BS) for (let bj = 0; bj < NY; bj += BS) for (let bi = 0; bi < NX; bi += BS) {
+    const cxp = ox + (bi + BS / 2) * h, cyp = oy + (bj + BS / 2) * h, czp = oz + (bk + BS / 2) * h;
+    const dc = f(cxp, cyp, czp);
+    if (Math.abs(dc) > half * 1.6 + 0.004) continue;
+    for (let c = 0; c <= BS; c++) for (let b = 0; b <= BS; b++) for (let a = 0; a <= BS; a++)
+      V[a + b * S1 + c * S2] = f(ox + (bi + a) * h, oy + (bj + b) * h, oz + (bk + c) * h);
+    for (let c = 0; c < BS; c++) for (let b = 0; b < BS; b++) for (let a = 0; a < BS; a++) {
+      const gi = bi + a, gj = bj + b, gk = bk + c;
+      if (gi >= NX || gj >= NY || gk >= NZ) continue;
+      let mask = 0;
+      for (let q = 0; q < 8; q++) { cv[q] = V[(a + COR[q][0]) + (b + COR[q][1]) * S1 + (c + COR[q][2]) * S2]; if (cv[q] < 0) mask |= 1 << q; }
+      const key = gi + NX * (gj + NY * gk);
+      // edges owned by this cell's min corner (for quads)
+      const in0 = cv[0] < 0;
+      if (in0 !== (cv[1] < 0)) edges.push(key, 0, in0 ? 1 : 0);
+      if (in0 !== (cv[2] < 0)) edges.push(key, 1, in0 ? 1 : 0);
+      if (in0 !== (cv[4] < 0)) edges.push(key, 2, in0 ? 1 : 0);
+      if (mask === 0 || mask === 255) continue;
+      let sx = 0, sy = 0, sz = 0, n = 0;
+      for (const [e0, e1] of EDGE) {
+        const v0 = cv[e0], v1 = cv[e1];
+        if ((v0 < 0) === (v1 < 0)) continue;
+        const t = v0 / (v0 - v1);
+        sx += COR[e0][0] + t * (COR[e1][0] - COR[e0][0]);
+        sy += COR[e0][1] + t * (COR[e1][1] - COR[e0][1]);
+        sz += COR[e0][2] + t * (COR[e1][2] - COR[e0][2]);
+        n++;
+      }
+      vmap.set(key, pos.length / 3);
+      pos.push(ox + (gi + sx / n) * h, oy + (gj + sy / n) * h, oz + (gk + sz / n) * h);
+    }
+  }
+  // project to surface + normals
+  const nv = pos.length / 3, P = new Float32Array(pos), N = new Float32Array(nv * 3), e = h * 0.5;
+  for (let v = 0; v < nv; v++) {
+    let x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
+    for (let it = 0; it < (opts.project ?? 1); it++) {
+      const d = f(x, y, z);
+      let gx = f(x + e, y, z) - f(x - e, y, z), gy = f(x, y + e, z) - f(x, y - e, z), gz = f(x, y, z + e) - f(x, y, z - e);
+      const gl = Math.hypot(gx, gy, gz) || 1; gx /= gl; gy /= gl; gz /= gl;
+      const step = Math.max(-h, Math.min(h, d));
+      x -= gx * step; y -= gy * step; z -= gz * step;
+    }
+    let gx = f(x + e, y, z) - f(x - e, y, z), gy = f(x, y + e, z) - f(x, y - e, z), gz = f(x, y, z + e) - f(x, y, z - e);
+    const gl = Math.hypot(gx, gy, gz) || 1;
+    P[v * 3] = x; P[v * 3 + 1] = y; P[v * 3 + 2] = z;
+    N[v * 3] = gx / gl; N[v * 3 + 1] = gy / gl; N[v * 3 + 2] = gz / gl;
+  }
+  const idx = [];
+  const dX = 1, dY = NX, dZ = NX * NY;
+  for (let q = 0; q < edges.length; q += 3) {
+    const key = edges[q], axis = edges[q + 1];
+    let c0, c1, c2, c3;
+    if (axis === 0) { c0 = key - dY - dZ; c1 = key - dZ; c2 = key; c3 = key - dY; }
+    else if (axis === 1) { c0 = key - dX - dZ; c1 = key - dX; c2 = key; c3 = key - dZ; }
+    else { c0 = key - dX - dY; c1 = key - dY; c2 = key; c3 = key - dX; }
+    const a = vmap.get(c0), b = vmap.get(c1), c = vmap.get(c2), d = vmap.get(c3);
+    if (a === undefined || b === undefined || c === undefined || d === undefined) continue;
+    // orientation from geometry vs. gradient normal
+    const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+    const wx = P[c * 3] - P[a * 3], wy = P[c * 3 + 1] - P[a * 3 + 1], wz = P[c * 3 + 2] - P[a * 3 + 2];
+    const fx = uy * wz - uz * wy, fy = uz * wx - ux * wz, fz = ux * wy - uy * wx;
+    const sn = fx * (N[a * 3] + N[c * 3]) + fy * (N[a * 3 + 1] + N[c * 3 + 1]) + fz * (N[a * 3 + 2] + N[c * 3 + 2]);
+    if (sn >= 0) idx.push(a, b, c, a, c, d); else idx.push(a, c, b, a, d, c);
+  }
+  return { pos: P, nor: N, idx: nv > 65535 ? new Uint32Array(idx) : new Uint16Array(idx) };
+}
+
+
+/* Procedural human anatomy: returns plain buffers (pos/nor/idx) per part. */
+
+/* ---------- tubes ---------- */
+function crSample(pts, per = 8) {
+  if (pts.length < 2) return pts.slice();
+  const P = [pts[0], ...pts, pts[pts.length - 1]], out = [];
+  for (let i = 1; i < P.length - 2; i++) {
+    const p0 = P[i - 1], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2];
+    for (let s = 0; s < per; s++) {
+      const t = s / per, t2 = t * t, t3 = t2 * t;
+      out.push([0, 1, 2].map(k => 0.5 * (2 * p1[k] + (-p0[k] + p2[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3)));
+    }
+  }
+  out.push(pts[pts.length - 1].slice());
+  return out;
+}
+const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul3 = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const len3 = a => Math.hypot(a[0], a[1], a[2]);
+const nrm3 = a => { const l = len3(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const mx = p => [-p[0], p[1], p[2]];
+
+function tube(ctrl, r, o = {}) {
+  const dense = crSample(ctrl, o.per ?? 10);
+  // arc-length resample
+  const cum = [0];
+  for (let i = 1; i < dense.length; i++) cum.push(cum[i - 1] + len3(sub3(dense[i], dense[i - 1])));
+  const L = cum[cum.length - 1];
+  const rmax = typeof r === 'number' ? r : Array.isArray(r) ? Math.max(...r) : 0.01;
+  const ds = o.ds ?? Math.max(0.0015, Math.min(0.006, rmax * 1.2));
+  const n = Math.max(2, Math.ceil(L / ds) + 1), pts = [];
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const s = (L * i) / (n - 1);
+    while (j < cum.length - 2 && cum[j + 1] < s) j++;
+    const t = (s - cum[j]) / ((cum[j + 1] - cum[j]) || 1);
+    pts.push(lerp(dense[j], dense[j + 1], t));
+  }
+  const rf = typeof r === 'function' ? r : Array.isArray(r) ? (u => r[0] + (r[1] - r[0]) * u) : (() => r);
+  const RS = o.rs ?? Math.max(6, Math.min(16, Math.round(rmax * 900)));
+  const pos = [], nor = [], idx = [];
+  let T = nrm3(sub3(pts[1], pts[0]));
+  let N = nrm3(cross(T, Math.abs(T[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+  for (let i = 0; i < n; i++) {
+    const Tn = nrm3(sub3(pts[Math.min(n - 1, i + 1)], pts[Math.max(0, i - 1)]));
+    // parallel transport
+    const ax = cross(T, Tn), sa = len3(ax);
+    if (sa > 1e-6) {
+      const a = nrm3(ax), ang = Math.asin(Math.min(1, sa)), c = Math.cos(ang), s = Math.sin(ang);
+      N = add3(add3(mul3(N, c), mul3(cross(a, N), s)), mul3(a, dot(a, N) * (1 - c)));
+    }
+    T = Tn;
+    N = nrm3(sub3(N, mul3(T, dot(N, T))));
+    const B = cross(T, N), u = i / (n - 1), rr = rf(u, u * L);
+    for (let k = 0; k < RS; k++) {
+      const th = (k / RS) * Math.PI * 2, cs = Math.cos(th), sn = Math.sin(th);
+      const d = [N[0] * cs + B[0] * sn, N[1] * cs + B[1] * sn, N[2] * cs + B[2] * sn];
+      pos.push(pts[i][0] + d[0] * rr, pts[i][1] + d[1] * rr, pts[i][2] + d[2] * rr);
+      nor.push(...d);
+    }
+  }
+  for (let i = 0; i < n - 1; i++) for (let k = 0; k < RS; k++) {
+    const a = i * RS + k, b = i * RS + ((k + 1) % RS), c = (i + 1) * RS + k, d = (i + 1) * RS + ((k + 1) % RS);
+    idx.push(a, c, b, b, c, d);
+  }
+  if (o.caps !== false) {
+    for (const [end, sign] of [[0, -1], [n - 1, 1]]) {
+      const Tc = nrm3(sub3(pts[Math.min(n - 1, end + (sign < 0 ? 1 : 0))], pts[Math.max(0, end - (sign > 0 ? 1 : 0))]));
+      const ci = pos.length / 3; pos.push(...pts[end]); nor.push(...mul3(Tc, sign));
+      for (let k = 0; k < RS; k++) {
+        const a = end * RS + k, b = end * RS + ((k + 1) % RS);
+        if (sign > 0) idx.push(ci, a, b); else idx.push(ci, b, a);
+      }
+    }
+  }
+  return { pos: new Float32Array(pos), nor: new Float32Array(nor), idx: pos.length / 3 > 65535 ? new Uint32Array(idx) : new Uint16Array(idx) };
+}
+
+function merge(geos) {
+  let nv = 0, ni = 0;
+  geos.forEach(g => { nv += g.pos.length / 3; ni += g.idx.length; });
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  let ov = 0, oi = 0;
+  for (const g of geos) {
+    pos.set(g.pos, ov * 3); nor.set(g.nor, ov * 3);
+    for (let i = 0; i < g.idx.length; i++) idx[oi + i] = g.idx[i] + ov;
+    ov += g.pos.length / 3; oi += g.idx.length;
+  }
+  return { pos, nor, idx };
+}
+
+/* ---------- landmarks (body's LEFT side = +x; mirrored for right) ---------- */
+const SJ = [0.172, 1.455, -0.012], EJ = [0.203, 1.168, -0.028], WJ = [0.222, 0.918, 0.0];
+const HJ = [0.085, 0.915, 0.0], KJ = [0.096, 0.5, 0.004], AJ = [0.101, 0.085, -0.014];
+
+// finger centerlines (left hand; palm faces -x)
+const FINGERS = (() => {
+  const zs = [0.031, 0.011, -0.009, -0.027], lens = [[0.040, 0.025, 0.020], [0.045, 0.028, 0.021], [0.042, 0.027, 0.020], [0.033, 0.020, 0.018]];
+  const spread = [0.12, 0.03, -0.06, -0.15], rad = [0.0088, 0.0092, 0.0086, 0.0076];
+  return zs.map((z, f) => {
+    const pts = [[0.229, 0.829, z]];
+    let a = 0.06;
+    for (let s = 0; s < 3; s++) {
+      const d = nrm3([-Math.sin(a), -Math.cos(a), spread[f] * 0.5]);
+      pts.push(add3(pts[pts.length - 1], mul3(d, lens[f][s])));
+      a += 0.2;
+    }
+    return { pts, r: rad[f], mcpBase: [0.228, 0.893, z * 0.55] };
+  });
+})();
+const THUMB = [[0.224, 0.897, 0.024], [0.221, 0.866, 0.048], [0.218, 0.842, 0.061], [0.216, 0.822, 0.068]];
+// toes (left foot; medial = smaller x)
+const TOES = [0.083, 0.101, 0.114, 0.125, 0.135].map((x, i) => {
+  const tip = [x, 0.014, [0.172, 0.165, 0.155, 0.145, 0.132][i]], L = [0.052, 0.04, 0.036, 0.031, 0.026][i];
+  return { tip, base: [x - (i === 0 ? 0.002 : 0), 0.02, tip[2] - L], r: [0.0118, 0.0078, 0.0073, 0.0068, 0.0062][i], mt: [x * 0.92 + 0.008, 0.036, 0.02] };
+});
+
+/* ---------- spine ---------- */
+const SPINE_ZC = [[0.93, -0.075], [0.985, -0.048], [1.06, -0.038], [1.13, -0.045], [1.25, -0.062], [1.33, -0.066], [1.42, -0.06], [1.5, -0.047], [1.56, -0.036], [1.63, -0.032]];
+function spineZ(y) {
+  if (y <= SPINE_ZC[0][0]) return SPINE_ZC[0][1];
+  for (let i = 1; i < SPINE_ZC.length; i++) if (y <= SPINE_ZC[i][0]) {
+    const [y0, z0] = SPINE_ZC[i - 1], [y1, z1] = SPINE_ZC[i], t = (y - y0) / (y1 - y0), s = t * t * (3 - 2 * t);
+    return z0 + (z1 - z0) * s;
+  }
+  return SPINE_ZC[SPINE_ZC.length - 1][1];
+}
+const VERTS = (() => {
+  const out = []; let y = 0.985;
+  for (let i = 0; i < 5; i++) { out.push({ y, kind: 'L', n: 5 - i }); y += 0.036; }
+  for (let i = 0; i < 12; i++) { out.push({ y, kind: 'T', n: 12 - i }); y += 0.0265; }
+  for (let i = 0; i < 7; i++) { out.push({ y, kind: 'C', n: 7 - i }); y += 0.0172; }
+  return out;
+})();
+
+/* ===================================================================== */
+function buildAnatomy(sex = 'M', progress = () => {}) {
+  const parts = [];
+  const F = sex === 'F';
+  const push = (name, geo, mat, region = null, layer = 'internal') => parts.push({ name, mat, region, layer, ...geo });
+  const sdf = (prims, h, opts) => polygonize(makeField(prims, opts), h, opts);
+
+  /* ---------------- SKIN ---------------- */
+  const central = [
+    ell([0, 1.700, -0.012], [0.073, 0.086, 0.094], null, 0.03),
+    ell([0, 1.712, 0.030], [0.066, 0.062, 0.062], null, 0.03),
+    ell([0, 1.638, 0.042], [0.045, 0.054, 0.05], null, 0.03),
+    ell([0, 1.594, 0.062], [0.022, 0.02, 0.02], null, 0.02),
+    ell([0, 1.690, 0.077], [0.050, 0.010, 0.012], null, 0.015),
+    cone([0, 1.690, 0.083], [0, 1.655, 0.100], 0.0072, 0.0105, 0.012),
+    ell([0, 1.652, 0.101], [0.0115, 0.0105, 0.012], null, 0.01),
+    ell([0, 1.6245, 0.084], [0.020, 0.0062, 0.0095], null, 0.01),
+    ell([0, 1.6125, 0.082], [0.0175, 0.0062, 0.009], null, 0.01),
+    ell([0, 1.6185, 0.093], [0.0155, 0.0008, 0.0095], null, 0.003, 's'),
+    cone([0, 1.505, -0.010], [0, 1.625, -0.012], 0.054, 0.047, 0.03),
+    ell([0, 1.565, 0.037], [0.011, 0.014, 0.011], null, 0.012),
+    ell([0, 1.330, -0.005], [0.140, 0.170, 0.098], null, 0.05),
+    ell([0, 1.425, -0.005], [F ? 0.14 : 0.150, 0.065, 0.085], null, 0.05),
+    ell([0, 1.140, 0.005], [F ? 0.115 : 0.125, 0.125, 0.09], null, 0.06),
+    ell([0, 0.975, -0.005], [F ? 0.158 : 0.145, 0.085, 0.098], null, 0.05),
+    ell([0, 0.875, 0.005], [0.05, 0.05, 0.06], null, 0.04),
+    ell([0, 1.055, 0.093], [0.0055, 0.008, 0.012], null, 0.006, 's'),
+    plane([0, 0, 0], [0, -1, 0], 0.004)
+  ];
+  const lerpA = (t, off = [0, 0, 0]) => add3(lerp(SJ, EJ, t), off), lerpF = (t, off = [0, 0, 0]) => add3(lerp(EJ, WJ, t), off);
+  const lerpT = (t, off = [0, 0, 0]) => add3(lerp(HJ, KJ, t), off), lerpS = (t, off = [0, 0, 0]) => add3(lerp(KJ, AJ, t), off);
+  const side = [
+    ell([0.031, 1.672, 0.081], [0.016, 0.0095, 0.013], null, 0.012, 's'),
+    ell([0.04, 1.663, 0.057], [0.015, 0.011, 0.014], null, 0.018),
+    cone([0.05, 1.655, -0.008], [0.026, 1.6, 0.058], 0.013, 0.01, 0.022),
+    ell([0.0105, 1.649, 0.094], [0.0075, 0.0065, 0.008], null, 0.008),
+    ell([0.0098, 1.6445, 0.098], [0.003, 0.0022, 0.004], null, 0.002, 's'),
+    ell([0.075, 1.664, -0.006], [0.0075, 0.026, 0.016], [0, 0.25, 0], 0.008),
+    ell([0.0815, 1.664, -0.004], [0.0028, 0.016, 0.0095], [0, 0.25, 0], 0.004, 's'),
+    cone([0.034, 1.625, -0.012], [0.012, 1.518, 0.048], 0.014, 0.012, 0.02),
+    cone([0.022, 1.56, -0.045], [0.14, 1.475, -0.035], 0.02, 0.016, 0.04),
+    ell([0.186, 1.438, -0.006], [0.046, 0.075, 0.052], [0, 0, 0.12], 0.05),
+    cone([0.022, 1.47, 0.062], [0.15, 1.485, 0.006], 0.008, 0.008, 0.03),
+    ell([0.105, 1.462, -0.02], [0.075, 0.03, 0.062], [0, 0, -0.32], 0.04),
+    ell([0.073, 1.368, 0.068], [0.076, 0.052, 0.034], [0, 0, 0.12], 0.03),
+    ell([0.118, 1.285, -0.035], [0.05, 0.11, 0.065], null, 0.04),
+    ell([0.088, 1.385, -0.085], [0.05, 0.062, 0.02], [0, 0, -0.2], 0.03),
+    cone([0.028, 0.99, -0.07], [0.028, 1.34, -0.082], 0.02, 0.018, 0.045),
+    ell([0.108, 1.10, 0.012], [0.036, 0.09, 0.064], null, 0.05),
+    ell([F ? 0.078 : 0.07, 0.925, -0.062], [F ? 0.082 : 0.074, 0.085, 0.068], null, 0.04),
+    // arm
+    cone([0.19, 1.44, -0.01], EJ, 0.044, 0.033, 0.03),
+    ell(lerpA(0.45, [0, 0, 0.022]), [0.028, 0.075, 0.028], null, 0.025),
+    ell(lerpA(0.42, [0.002, 0, -0.028]), [0.031, 0.085, 0.03], null, 0.025),
+    ell(add3(EJ, [0, 0, -0.012]), [0.028, 0.024, 0.028], null, 0.02),
+    cone(EJ, WJ, 0.035, 0.022, 0.025),
+    ell(lerpF(0.25, [0.006, 0, 0.01]), [0.034, 0.065, 0.031], null, 0.03),
+    ell(lerpF(0.3, [-0.004, 0, -0.012]), [0.028, 0.06, 0.026], null, 0.03),
+    ell(WJ, [0.0185, 0.015, 0.026], null, 0.015),
+    // hand
+    ell([0.228, 0.868, 0.004], [0.0125, 0.042, 0.037], null, 0.014),
+    ell([0.222, 0.878, 0.032], [0.013, 0.024, 0.015], null, 0.014),
+    ...FINGERS.flatMap(fg => chain(fg.pts, [fg.r * 1.05, fg.r * 0.95, fg.r * 0.85, fg.r * 0.72], 0.004)),
+    ...chain(THUMB, [0.0125, 0.0105, 0.0095, 0.0078], 0.006),
+    // leg
+    cone([0.088, 0.9, 0.0], KJ, 0.082, 0.05, 0.04),
+    ell(lerpT(0.42, [0.006, 0, 0.038]), [0.056, 0.15, 0.045], null, 0.04),
+    ell([0.072, 0.565, 0.03], [0.032, 0.05, 0.03], null, 0.03),
+    ell(lerpT(0.45, [0, 0, -0.033]), [0.05, 0.15, 0.045], null, 0.04),
+    ell([0.048, 0.79, 0.005], [0.04, 0.1, 0.05], null, 0.04),
+    ell(add3(KJ, [0, 0, 0.043]), [0.022, 0.026, 0.014], null, 0.02),
+    ell(KJ, [0.044, 0.04, 0.043], null, 0.03),
+    cone(KJ, AJ, 0.044, 0.025, 0.03),
+    ell([0.1, 0.355, -0.03], [0.042, 0.095, 0.04], null, 0.04),
+    ell([0.083, 0.375, -0.022], [0.03, 0.07, 0.035], null, 0.035),
+    ell([0.12, 0.083, -0.016], [0.011, 0.014, 0.014], null, 0.012),
+    ell([0.081, 0.09, -0.01], [0.011, 0.014, 0.014], null, 0.012),
+    // foot
+    ell([0.1, 0.038, -0.042], [0.029, 0.034, 0.033], null, 0.02),
+    ell([0.102, 0.034, 0.038], [0.037, 0.026, 0.072], [-0.1, 0, 0], 0.025),
+    ell([0.108, 0.02, 0.1], [0.043, 0.018, 0.03], null, 0.02),
+    ...TOES.flatMap(t => [cone(t.base, t.tip, t.r, t.r * 0.85, 0.006)])
+  ];
+  if (F) side.push(ell([0.075, 1.33, 0.085], [0.056, 0.052, 0.045], [0, 0, 0.1], 0.03));
+  progress('Sculpting skin');
+  push('skin', sdf([...central, ...both(side)], 0.0036, { margin: 0.03, bin: 0.04 }), 'skin', null, 'skin');
+
+  /* ---------------- SKULL ---------------- */
+  progress('Building skeleton');
+  const teeth = (y, zc, r0) => { const t = []; for (let i = -7; i <= 7; i++) { const a = i * 0.2; t.push(ell([Math.sin(a) * r0, y, zc + Math.cos(a) * r0 * 1.1], [0.0034 + (Math.abs(i) > 4 ? 0.0012 : 0), 0.005, 0.0032], [0, a, 0], 0.001)); } return t; };
+  const skullSide = [
+    ell([0.045, 1.66, 0.045], [0.016, 0.011, 0.017], null, 0.01),
+    cone([0.05, 1.655, 0.035], [0.064, 1.657, -0.012], 0.0045, 0.004, 0.006),
+    ell([0.031, 1.672, 0.072], [0.0175, 0.0155, 0.025], null, 0.006, 's'),
+    ell([0.058, 1.645, -0.015], [0.009, 0.014, 0.01], null, 0.008) // mastoid
+  ];
+  const skull = [
+    ell([0, 1.700, -0.012], [0.067, 0.080, 0.087], null, 0.02),
+    ell([0, 1.645, 0.040], [0.046, 0.044, 0.045], null, 0.02),
+    ell([0, 1.627, 0.058], [0.030, 0.012, 0.024], null, 0.012),
+    cone([0, 1.688, 0.078], [0, 1.665, 0.088], 0.0055, 0.0038, 0.006),
+    ell([0, 1.705, -0.012], [0.0615, 0.0745, 0.0815], null, 0.004, 's'),
+    ell([0, 1.649, 0.082], [0.0095, 0.016, 0.016], null, 0.004, 's'),
+    ell([0, 1.632, -0.032], [0.013, 0.02, 0.016], null, 0.004, 's'),
+    ...both(skullSide),
+    ...teeth(1.619, 0.032, 0.026)
+  ];
+  push('skull', sdf(skull, 0.0026, { margin: 0.02, bin: 0.03 }), 'boneT');
+  const mandible = [
+    ...both([cone([0.056, 1.655, -0.008], [0.051, 1.6, 0.0], 0.0065, 0.008, 0.006), cone([0.051, 1.6, 0.0], [0.036, 1.59, 0.042], 0.0075, 0.0072, 0.006),
+      cone([0.036, 1.59, 0.042], [0.012, 1.587, 0.066], 0.0072, 0.0075, 0.006), ell([0.054, 1.659, -0.006], [0.005, 0.004, 0.006], null, 0.003)]),
+    ell([0, 1.585, 0.068], [0.016, 0.011, 0.009], null, 0.008),
+    ...teeth(1.609, 0.031, 0.024)
+  ];
+  push('mandible', sdf(mandible, 0.0025, { margin: 0.02, bin: 0.03 }), 'bone');
+
+  /* ---------------- SPINE ---------------- */
+  const vert = v => {
+    const z = spineZ(v.y), L = v.kind === 'L', T = v.kind === 'T';
+    const r = L ? [0.021, 0.0125, 0.016] : T ? [0.0145 + (12 - v.n) * -0.0004, 0.01, 0.0125] : [0.0115, 0.0068, 0.0095];
+    const back = z - r[2];
+    const spLen = L ? 0.024 : T ? 0.021 : 0.017, spDrop = L ? 0.004 : T ? 0.016 : 0.006;
+    const tw = L ? 0.034 : T ? 0.027 : 0.022;
+    const out = [
+      ell([0, v.y, z], r, null, 0.002),
+      ...both([cone([0.008, v.y, back + 0.003], [0.0, v.y - 0.001, back - 0.011], 0.0032, 0.0032, 0.003)]),
+      cone([0, v.y - 0.001, back - 0.011], [0, v.y - spDrop, back - 0.011 - spLen], 0.0045, L ? 0.0045 : 0.003, 0.003),
+      ...both([cone([0.006, v.y, back - 0.006], [tw, v.y + (T ? 0.002 : 0), back - (T ? 0.012 : 0.004)], 0.0035, 0.0028, 0.003)])
+    ];
+    if (v.kind === 'C' && v.n === 1) return [ell([0, v.y, z - 0.004], [0.017, 0.005, 0.012], null, 0.003), ...both([ell([0.02, v.y, z - 0.006], [0.006, 0.006, 0.008], null, 0.003)])];
+    return out;
+  };
+  const groups = { spine_lumbar: [], spine_thoracic: [], spine_cervical: [] };
+  VERTS.forEach(v => groups[v.kind === 'L' ? 'spine_lumbar' : v.kind === 'T' ? 'spine_thoracic' : 'spine_cervical'].push(...vert(v)));
+  // sacrum + coccyx
+  groups.spine_lumbar.push(
+    ell([0, 0.935, -0.068], [0.042, 0.045, 0.014], [-0.55, 0, 0], 0.006),
+    ell([0, 0.955, -0.06], [0.026, 0.012, 0.016], null, 0.006),
+    ...chain([[0, 0.9, -0.088], [0, 0.885, -0.085], [0, 0.873, -0.078]], [0.007, 0.005, 0.0035], 0.003));
+  for (const [rid, prims] of Object.entries(groups)) push(rid, sdf(prims, 0.0022, { margin: 0.012, bin: 0.025 }), 'bone', rid);
+  // discs
+  const discs = [];
+  for (let i = 0; i < VERTS.length - 1; i++) {
+    const a = VERTS[i], b = VERTS[i + 1], y = (a.y + b.y) / 2, z = spineZ(y);
+    const r = a.kind === 'L' ? [0.0195, 0.0045, 0.015] : a.kind === 'T' ? [0.0135, 0.003, 0.0118] : [0.0105, 0.0025, 0.009];
+    discs.push(ell([0, y, z], r, null, 0.001));
+  }
+  push('discs', sdf(discs, 0.0018, { margin: 0.008, bin: 0.03 }), 'disc');
+
+  /* ---------------- RIBCAGE ---------------- */
+  const thor = VERTS.filter(v => v.kind === 'T').sort((a, b) => b.n - a.n).reverse(); // T1..T12
+  const RX = [0.058, 0.082, 0.098, 0.108, 0.116, 0.121, 0.124, 0.125, 0.123, 0.118, 0.108, 0.094];
+  const sternY = y => y;
+  const ribGeos = [], cartGeos = [];
+  const sternum = [
+    ell([0, 1.452, 0.078], [0.024, 0.017, 0.006], [0.2, 0, 0], 0.004),
+    cone([0, 1.43, 0.082], [0, 1.30, 0.096], 0.013, 0.014, 0.006),
+    cone([0, 1.295, 0.097], [0, 1.268, 0.094], 0.007, 0.003, 0.004)
+  ];
+  const sternEnd = i => [0.012, 1.45 - [0, 0.02, 0.04, 0.06, 0.08, 0.1, 0.12][i], i === 0 ? 0.08 : 0.084 + i * 0.002];
+  const ribEnds = [];
+  for (let i = 0; i < 12; i++) {
+    const v = thor[i], y = v.y, z = spineZ(y), rx = RX[i];
+    const drop = [0.035, 0.05, 0.065, 0.08, 0.092, 0.1, 0.105, 0.105, 0.1, 0.09, 0.07, 0.05][i];
+    const front = 0.06 + Math.min(i, 6) * 0.004;
+    const short = i >= 10;
+    const pts = [
+      [0.012, y, z - 0.008],
+      [0.035, y + 0.004, z - 0.026],
+      [rx * 0.7, y - drop * 0.08, z - 0.03],
+      [rx, y - drop * 0.3, z + 0.02],
+      ...(short ? [[rx * 0.95, y - drop * 0.75, 0.03]] : [[rx * 0.9, y - drop * 0.6, front * 0.6], [rx * 0.62, y - drop * 0.85, front + 0.008], [rx * 0.42, y - drop * 0.95, front + 0.014]])
+    ];
+    ribGeos.push(tube(pts, i < 2 ? 0.005 : 0.0046, { rs: 8 }));
+    ribEnds.push(pts[pts.length - 1]);
+  }
+  for (let i = 0; i < 10; i++) {
+    const s = ribEnds[i];
+    const target = i < 7 ? sternEnd(i) : lerp(ribEnds[i - 1], sternEnd(6), 0.35 + (i - 7) * 0.05);
+    cartGeos.push(tube([s, lerp(s, target, 0.5).map((c, k) => k === 1 ? c + (i > 4 ? 0.008 : 0.002) : c), target], 0.0036, { rs: 8 }));
+  }
+  const ribL = merge(ribGeos), cartL = merge(cartGeos);
+  const mirrorGeo = g => { const p = g.pos.slice(), n = g.nor.slice(); for (let i = 0; i < p.length; i += 3) { p[i] = -p[i]; n[i] = -n[i]; } const id = g.idx.slice(); for (let i = 0; i < id.length; i += 3) { const t = id[i + 1]; id[i + 1] = id[i + 2]; id[i + 2] = t; } return { pos: p, nor: n, idx: id }; };
+  push('ribs', merge([ribL, mirrorGeo(ribL)]), 'bone');
+  push('costal cartilage', merge([cartL, mirrorGeo(cartL)]), 'cartilage');
+  push('sternum', sdf(sternum, 0.002, { margin: 0.01, bin: 0.03 }), 'bone');
+
+  /* ---------------- LIMB BONES (per side) ---------------- */
+  for (const s of [1, -1]) {
+    const S = s > 0 ? 'L' : 'R';
+    const P = p => s > 0 ? p : mx(p);
+    const side = list => s > 0 ? list : list.map(mirror);
+    // shoulder: scapula, clavicle, humeral head
+    const shoulder = side([
+      ell([0.1, 1.39, -0.083], [0.045, 0.062, 0.005], [0.05, -0.45, -0.25], 0.004),
+      cone([0.065, 1.43, -0.09], [0.158, 1.478, -0.05], 0.004, 0.006, 0.004),
+      ell([0.165, 1.487, -0.022], [0.018, 0.005, 0.02], [0, 0.3, 0], 0.004),
+      cone([0.133, 1.462, -0.03], [0.143, 1.456, 0.018], 0.005, 0.004, 0.004),
+      ell([0.155, 1.453, -0.017], [0.007, 0.018, 0.014], null, 0.004),
+      ell(SJ, [0.023, 0.023, 0.023], null, 0.004),
+      ell(add3(SJ, [0.01, 0.012, 0.012]), [0.011, 0.01, 0.01], null, 0.006),
+      cone(SJ, lerp(SJ, EJ, 0.2), 0.014, 0.011, 0.006)
+    ]);
+    const shG = sdf(shoulder, 0.0022, { margin: 0.012, bin: 0.03 });
+    const clav = tube([P([0.022, 1.472, 0.072]), P([0.075, 1.486, 0.068]), P([0.122, 1.492, 0.04]), P([0.162, 1.5, -0.008])], 0.0058, { rs: 10 });
+    push('shoulder' + S, merge([shG, clav]), 'bone', 'shoulder' + S);
+    // elbow & forearm
+    push('humerus' + S, tube([lerp(SJ, EJ, 0.18), lerp(SJ, EJ, 0.55), lerp(SJ, EJ, 0.88)].map(P), [0.0108, 0.0105], { rs: 12 }), 'bone', 'bones');
+    const elbow = side([
+      cone(lerp(SJ, EJ, 0.85), EJ, 0.011, 0.012, 0.006),
+      ell(add3(EJ, [0, 0.004, 0.002]), [0.026, 0.01, 0.012], null, 0.006),
+      ell(add3(EJ, [0.004, -0.004, 0.006]), [0.014, 0.01, 0.011], null, 0.004),
+      ell(add3(EJ, [-0.004, -0.002, -0.016]), [0.008, 0.013, 0.008], null, 0.004),   // olecranon
+      cone(add3(EJ, [-0.004, -0.008, -0.01]), lerpF(0.16, [-0.005, 0, -0.008]), 0.008, 0.007, 0.004), // ulna prox
+      cone(add3(EJ, [0.008, -0.012, 0.006]), lerpF(0.16, [0.006, 0, 0.006]), 0.0075, 0.006, 0.004)     // radius head
+    ]);
+    push('elbow' + S, sdf(elbow, 0.002, { margin: 0.01, bin: 0.03 }), 'bone', 'elbow' + S);
+    push('forearm' + S, merge([
+      tube([lerpF(0.14, [-0.005, 0, -0.008]), lerpF(0.5, [-0.004, 0, -0.01]), lerpF(0.9, [-0.003, 0, -0.012])].map(P), [0.0065, 0.0055], { rs: 10 }),
+      tube([lerpF(0.14, [0.006, 0, 0.006]), lerpF(0.5, [0.006, 0, 0.012]), lerpF(0.9, [0.002, 0, 0.012])].map(P), [0.0055, 0.0075], { rs: 10 })
+    ]), 'bone', 'bones');
+    // wrist & hand
+    const hand = side([
+      cone(lerpF(0.88, [0.002, 0, 0.012]), add3(WJ, [0.002, 0.004, 0.01]), 0.0075, 0.011, 0.004),
+      cone(lerpF(0.88, [-0.003, 0, -0.012]), add3(WJ, [-0.002, 0.006, -0.012]), 0.0058, 0.0065, 0.004),
+      ...[[0.004, 0.006], [-0.006, 0.006], [0.012, 0.007], [-0.013, 0.006]].flatMap(([dz, r], i) => [ell([0.226, 0.903 - (i % 2) * 0.004, dz], [0.008, 0.006, r], null, 0.003), ell([0.227, 0.89, dz * 1.2], [0.008, 0.0065, r], null, 0.003)]),
+      ...FINGERS.flatMap(fg => [cone(fg.mcpBase, add3(fg.pts[0], [0.001, 0.004, 0]), 0.0042, 0.0048, 0.003),
+        ...[0, 1, 2].map(k => cone(lerp(fg.pts[k], fg.pts[k + 1], 0.06), lerp(fg.pts[k], fg.pts[k + 1], 0.92), fg.r * 0.47 * (1 - k * 0.12), fg.r * 0.38 * (1 - k * 0.15), 0.002))]),
+      ...[0, 1, 2].map(k => cone(lerp(THUMB[k], THUMB[k + 1], 0.06), lerp(THUMB[k], THUMB[k + 1], 0.92), 0.0055 - k * 0.0005, 0.0045 - k * 0.0006, 0.002))
+    ]);
+    push('hand' + S, sdf(hand, 0.0016, { margin: 0.008, bin: 0.02 }), 'bone', 'wrist' + S);
+    // hip: acetabulum cup + femoral head/neck/trochanter
+    const hip = side([
+      ell(HJ, [0.024, 0.024, 0.024], null, 0.003),
+      cone(HJ, [0.118, 0.882, -0.004], 0.015, 0.015, 0.006),
+      ell([0.123, 0.888, -0.01], [0.016, 0.022, 0.017], null, 0.008),
+      ell([0.104, 0.858, -0.016], [0.008, 0.009, 0.008], null, 0.006),
+      cone([0.118, 0.875, -0.004], [0.115, 0.82, 0.0], 0.015, 0.0135, 0.008)
+    ]);
+    push('hip' + S, sdf(hip, 0.0022, { margin: 0.012, bin: 0.03 }), 'bone', 'hip' + S);
+    push('femur' + S, tube([[0.115, 0.83, 0.0], lerp([0.112, 0.8, 0.003], add3(KJ, [0, 0.06, 0]), 0.5), add3(KJ, [0, 0.05, -0.002])].map(P), [0.0125, 0.0118], { rs: 14 }), 'bone', 'bones');
+    const knee = side([
+      cone(add3(KJ, [0, 0.065, -0.002]), add3(KJ, [0, 0.025, -0.004]), 0.0125, 0.018, 0.008),
+      ell(add3(KJ, [0.019, 0.012, -0.006]), [0.017, 0.019, 0.024], null, 0.008),
+      ell(add3(KJ, [-0.019, 0.012, -0.006]), [0.018, 0.019, 0.024], null, 0.008),
+      ell(add3(KJ, [0, 0.016, 0.036]), [0.019, 0.022, 0.008], null, 0.002),
+      ell(add3(KJ, [0, -0.012, -0.002]), [0.037, 0.01, 0.027], null, 0.004),
+      cone(add3(KJ, [0, -0.016, 0]), add3(KJ, [0, -0.06, 0.004]), 0.028, 0.016, 0.01),
+      ell(add3(KJ, [0, -0.045, 0.022]), [0.008, 0.012, 0.006], null, 0.006),
+      ell(add3(KJ, [0.03, -0.045, -0.016]), [0.008, 0.009, 0.008], null, 0.004)
+    ]);
+    push('knee' + S, sdf(knee, 0.002, { margin: 0.012, bin: 0.03 }), 'bone', 'knee' + S);
+    push('tibia' + S, merge([
+      tube([add3(KJ, [0, -0.055, 0.004]), lerp(KJ, AJ, 0.5), add3(AJ, [-0.004, 0.04, 0.004])].map(P), [0.0135, 0.011], { rs: 12 }),
+      tube([add3(KJ, [0.03, -0.05, -0.016]), lerp(add3(KJ, [0.03, -0.05, -0.016]), add3(AJ, [0.02, 0.0, -0.006]), 0.5), add3(AJ, [0.02, 0.02, -0.006])].map(P), [0.0055, 0.0048], { rs: 8 })
+    ]), 'bone', 'bones');
+    const foot = side([
+      cone(add3(AJ, [-0.004, 0.04, 0.004]), add3(AJ, [-0.004, 0.01, 0.004]), 0.011, 0.016, 0.006),
+      ell(add3(AJ, [-0.019, -0.002, 0.004]), [0.006, 0.013, 0.009], null, 0.006),
+      ell(add3(AJ, [0.02, -0.004, -0.004]), [0.0055, 0.014, 0.008], null, 0.005),
+      ell(add3(AJ, [0, -0.022, 0.006]), [0.016, 0.012, 0.02], null, 0.004),
+      ell([0.1, 0.033, -0.042], [0.016, 0.02, 0.034], [0.3, 0, 0], 0.005),
+      ell([0.092, 0.042, 0.012], [0.013, 0.01, 0.012], null, 0.003),
+      ell([0.113, 0.03, 0.005], [0.011, 0.01, 0.016], null, 0.003),
+      ...[0.085, 0.098, 0.11].map(x => ell([x, 0.04, 0.03], [0.007, 0.009, 0.012], null, 0.002)),
+      ...TOES.flatMap((t, i) => [cone(t.mt, add3(t.base, [0, 0.002, 0]), 0.0045 + (i === 0 ? 0.002 : 0), 0.004 + (i === 0 ? 0.002 : 0), 0.002),
+        cone(add3(t.base, [0, 0.001, 0.003]), lerp(t.base, t.tip, 0.92), t.r * 0.48, t.r * 0.36, 0.002)])
+    ]);
+    push('foot' + S, sdf(foot, 0.0018, { margin: 0.008, bin: 0.025 }), 'bone', 'ankle' + S);
+  }
+  // pelvis (both sides, translucent)
+  const pelvisSide = [
+    ell([0.088, 1.005, -0.02], [0.058, 0.062, 0.009], [-0.25, -0.95, 0.25], 0.008),
+    cone([0.045, 1.0, -0.065], [0.13, 1.045, -0.005], 0.006, 0.0075, 0.008),
+    cone([0.13, 1.045, -0.005], [0.118, 1.0, 0.04], 0.0075, 0.006, 0.006),
+    cone([0.04, 0.975, -0.065], [0.082, 0.925, -0.008], 0.012, 0.014, 0.01),
+    ell([HJ[0] - 0.004, HJ[1], HJ[2]], [0.03, 0.03, 0.03], null, 0.01),
+    ell([HJ[0] + 0.004, HJ[1], HJ[2]], [0.0255, 0.0255, 0.0255], null, 0.003, 's'),
+    cone([0.078, 0.912, 0.012], [0.012, 0.897, 0.055], 0.0085, 0.0085, 0.008),
+    cone([0.076, 0.905, -0.012], [0.062, 0.862, -0.028], 0.012, 0.011, 0.008),
+    ell([0.062, 0.86, -0.03], [0.012, 0.012, 0.014], null, 0.006),
+    cone([0.058, 0.862, -0.024], [0.018, 0.88, 0.048], 0.006, 0.0065, 0.006),
+    ell([0.048, 0.885, 0.018], [0.014, 0.019, 0.017], [0.5, 0, 0.3], 0.004, 's')
+  ];
+  push('pelvis', sdf(both(pelvisSide), 0.0024, { margin: 0.014, bin: 0.03 }), 'boneT');
+
+  /* ---------------- ORGANS ---------------- */
+  progress('Building organs');
+  // brain
+  const gyri = (x, y, z) => {
+    if (z < -0.045 && y < 1.67) { // cerebellum folia
+      return 0.0006 * Math.sin(y * 900 + Math.sin(x * 120) * 2);
+    }
+    if (y < 1.62) return 0;
+    const s = Math.sin(x * 175 + Math.sin(y * 95) * 2.2) * Math.sin(y * 165 + Math.sin(z * 85) * 2.2) * Math.sin(z * 150 + Math.sin(x * 90) * 2.2);
+    const a = 1 - Math.min(1, Math.abs(s) * 2.2);
+    return 0.0024 * a * a * a;
+  };
+  const brain = [
+    ...both([ell([0.0305, 1.703, -0.008], [0.0315, 0.05, 0.077], null, 0.008), ell([0.04, 1.672, 0.012], [0.025, 0.022, 0.035], null, 0.012), ell([0.042, 1.672, -0.04], [0.024, 0.022, 0.03], null, 0.012)]),
+    ell([0, 1.655, -0.058], [0.044, 0.02, 0.026], null, 0.006),
+    cone([0, 1.67, -0.03], [0, 1.6, -0.03], 0.012, 0.009, 0.008),
+    ell([0, 1.664, -0.03], [0.012, 0.008, 0.011], null, 0.006)
+  ];
+  push('brain', sdf(brain, 0.0016, { margin: 0.01, bin: 0.02, disp: gyri }), 'brain', 'brain');
+  // eyes + optic nerves
+  const eyes = [], optic = [];
+  for (const s of [1, -1]) {
+    eyes.push({ c: [s * 0.031, 1.672, 0.0705], r: 0.0118 });
+    optic.push(tube([[s * 0.031, 1.672, 0.06], [s * 0.022, 1.668, 0.04], [s * 0.008, 1.664, 0.022], [0, 1.664, 0.015]], 0.0022, { rs: 8 }));
+  }
+  push('optic nerves', merge(optic), 'nerve');
+  // ears (inner): cochlea + canals + ear canal
+  const earGeos = [];
+  for (const s of [1, -1]) {
+    const c0 = [s * 0.046, 1.658, -0.014], spiral = [];
+    for (let i = 0; i <= 40; i++) { const t = i / 40, a = t * Math.PI * 5, r = 0.0048 * (1 - t * 0.7); spiral.push([c0[0] + s * t * 0.004, c0[1] + Math.cos(a) * r, c0[2] + Math.sin(a) * r]); }
+    earGeos.push(tube(spiral, [0.0016, 0.0009], { rs: 6, per: 2 }));
+    const cc = [s * 0.052, 1.668, -0.022];
+    const ring = (ax) => { const p = []; for (let i = 0; i <= 24; i++) { const a = (i / 24) * Math.PI * 1.7; const u = Math.cos(a) * 0.0042, v = Math.sin(a) * 0.0042; p.push(ax === 0 ? [cc[0], cc[1] + u, cc[2] + v] : ax === 1 ? [cc[0] + u * s, cc[1], cc[2] + v] : [cc[0] + u * s, cc[1] + v, cc[2]]); } return p; };
+    [0, 1, 2].forEach(ax => earGeos.push(tube(ring(ax), 0.0008, { rs: 6, per: 2 })));
+    earGeos.push(tube([[s * 0.077, 1.664, -0.004], [s * 0.066, 1.663, -0.008], [s * 0.056, 1.662, -0.012]], [0.0038, 0.003], { rs: 10 }));
+  }
+  push('inner ear', merge(earGeos), 'cochlea', 'ears');
+  // tongue, salivary glands
+  push('tongue', sdf([ell([0, 1.627, 0.045], [0.02, 0.009, 0.03], [0.15, 0, 0], 0.01), ell([0, 1.62, 0.02], [0.017, 0.012, 0.018], null, 0.012)], 0.0018, { margin: 0.01, bin: 0.03 }), 'tongue', 'face');
+  push('salivary glands', sdf(both([ell([0.058, 1.632, 0.005], [0.01, 0.018, 0.011], [0, 0.3, 0], 0.006), ell([0.03, 1.59, 0.035], [0.009, 0.007, 0.011], null, 0.005)]), 0.002, { margin: 0.01, bin: 0.03 }), 'gland', 'face');
+  // larynx & thyroid
+  push('larynx', merge([
+    sdf([...both([ell([0.011, 1.567, 0.03], [0.012, 0.015, 0.0035], [0, 0.65, 0], 0.003)]), ell([0, 1.587, 0.022], [0.008, 0.01, 0.003], [-0.3, 0, 0], 0.003)], 0.0015, { margin: 0.008, bin: 0.02 }),
+    tube((() => { const p = []; for (let i = 0; i <= 24; i++) { const a = (i / 24) * Math.PI * 2; p.push([Math.sin(a) * 0.011, 1.548 + (Math.cos(a) < 0 ? 0.004 : 0) * -Math.cos(a), 0.017 + Math.cos(a) * 0.011]); } return p; })(), 0.0022, { rs: 6, per: 2, caps: false })
+  ]), 'larynx', 'throat');
+  push('thyroid', sdf([...both([ell([0.0145, 1.533, 0.026], [0.0075, 0.017, 0.0085], [0, 0, -0.15], 0.004)]), cone([-0.012, 1.527, 0.031], [0.012, 1.527, 0.031], 0.004, 0.004, 0.004)], 0.0016, { margin: 0.008, bin: 0.02 }), 'thyroid', 'thyroid');
+  // trachea with rings + bronchial tree
+  const airway = [tube([[0, 1.54, 0.017], [0, 1.47, 0.005], [0, 1.43, -0.005]], 0.0085, { rs: 14 })];
+  for (let y = 1.537; y > 1.435; y -= 0.0055) {
+    const z = 0.017 - (1.54 - y) * 0.2, p = [];
+    for (let i = 0; i <= 16; i++) { const a = -Math.PI * 0.8 + (i / 16) * Math.PI * 1.6; p.push([Math.sin(a) * 0.0091, y, z + Math.cos(a) * 0.0091]); }
+    airway.push(tube(p, 0.0015, { rs: 5, per: 2 }));
+  }
+  const bronch = (p0, dir, len, r, depth, sgn) => {
+    const p1 = add3(p0, mul3(nrm3(dir), len));
+    airway.push(tube([p0, lerp(p0, p1, 0.5), p1], [r, r * 0.8], { rs: Math.max(6, Math.round(r * 1400)), per: 3 }));
+    if (depth <= 0) return;
+    const side = nrm3(cross(dir, [0.3, 0.2, 1])), down = nrm3(dir);
+    const d1 = nrm3(add3(down, mul3(side, 0.7))), d2 = nrm3(add3(down, mul3(side, -0.7)));
+    const tw = [0.0, 0.5 * sgn, -0.4];
+    bronch(p1, add3(d1, mul3(tw, 0.3)), len * 0.78, r * 0.72, depth - 1, sgn);
+    bronch(p1, add3(d2, mul3(tw, -0.3)), len * 0.78, r * 0.72, depth - 1, sgn);
+  };
+  bronch([0, 1.43, -0.005], [0.7, -0.6, -0.05], 0.038, 0.006, 4, 1);
+  bronch([0, 1.43, -0.005], [-0.8, -0.45, -0.05], 0.03, 0.0065, 4, -1);
+  push('airways', merge(airway), 'airway', 'lungs');
+  // lungs with fissures
+  for (const s of [1, -1]) {
+    const L = s > 0;
+    const prims = [
+      ell([s * 0.072, 1.335, -0.008], [0.062, 0.128, 0.076], null, 0.02),
+      ell([s * 0.06, 1.24, -0.02], [0.065, 0.05, 0.072], null, 0.03),
+      { k: 0.012, op: 'i', global: true, d: (x) => 0.021 - x * s }, // medial cut
+      ell([s * 0.078, 1.168, 0.0], [0.088, 0.055, 0.095], null, 0.015, 's'),
+      ell([0.03, 1.28, 0.055], [0.05, 0.065, 0.05], null, 0.01, 's'),
+      slab([0, 1.31, 0], [0, 0.14, 0.2], 0.0009, [-0.2, 1.15, -0.12, 0.2, 1.5, 0.12], 0.0012)
+    ];
+    if (!L) prims.push({ k: 0.0012, op: 's', bb: [-0.2, 1.3, -0.1, 0, 1.36, 0.12], d: (x, y, z) => Math.max(Math.abs(y - 1.338) - 0.0009, -((y - 1.31) * 0.14 + z * 0.2) / 0.244) });
+    const lungDisp = (x, y, z) => 0.0005 * Math.sin(x * 260) * Math.sin(y * 240) * Math.sin(z * 250);
+    push('lung' + (L ? 'L' : 'R'), sdf(prims, 0.0024, { margin: 0.015, bin: 0.03, disp: lungDisp }), 'lung', 'lungs');
+  }
+  // heart + coronaries
+  const heart = [
+    ell([0.026, 1.284, 0.036], [0.031, 0.046, 0.031], [0, 0, -0.75], 0.012),
+    ell([0.003, 1.29, 0.052], [0.03, 0.04, 0.024], [0, 0, -0.6], 0.012),
+    ell([-0.022, 1.322, 0.032], [0.022, 0.024, 0.022], null, 0.01),
+    ell([0.018, 1.338, 0.002], [0.026, 0.018, 0.019], null, 0.01),
+    ell([-0.012, 1.346, 0.052], [0.011, 0.008, 0.01], null, 0.006),
+    ell([0.032, 1.344, 0.04], [0.01, 0.008, 0.01], [0, 0, 0.4], 0.006),
+    cone([0.0, 1.318, 0.036], [-0.004, 1.385, 0.026], 0.0125, 0.012, 0.008),
+    cone([0.006, 1.322, 0.058], [0.012, 1.372, 0.042], 0.0115, 0.011, 0.008),
+    cone([-0.022, 1.33, 0.03], [-0.022, 1.392, 0.022], 0.0095, 0.0095, 0.008),
+    cone([-0.018, 1.31, 0.02], [-0.02, 1.27, 0.002], 0.01, 0.011, 0.008)
+  ];
+  const cor = [
+    [[0.008, 1.336, 0.062], [0.016, 1.3, 0.074], [0.03, 1.265, 0.07], [0.046, 1.243, 0.05]],
+    [[0.01, 1.336, 0.056], [0.038, 1.333, 0.036], [0.052, 1.313, 0.004], [0.046, 1.29, -0.02]],
+    [[-0.006, 1.332, 0.057], [-0.026, 1.315, 0.058], [-0.04, 1.29, 0.035], [-0.03, 1.262, 0.006], [0.0, 1.252, -0.008]],
+    [[0.03, 1.3, 0.066], [0.045, 1.285, 0.058], [0.056, 1.265, 0.035]],
+    [[-0.026, 1.315, 0.058], [-0.012, 1.28, 0.075], [0.008, 1.255, 0.065]]
+  ];
+  push('heart', sdf(heart, 0.0017, { margin: 0.012, bin: 0.025 }), 'heart', 'heart');
+  push('coronary arteries', merge(cor.map((p, i) => tube(p, i < 3 ? 0.0019 : 0.0013, { rs: 6 }))), 'coronary', 'heart');
+  // breast tissue
+  if (F) push('breast tissue', sdf(both([ell([0.075, 1.335, 0.08], [0.045, 0.042, 0.032], [0, 0, 0.1], 0.02)]), 0.002, { margin: 0.01, bin: 0.03 }), 'gland', 'breast');
+  // liver, gallbladder
+  const liverDisp = (x, y, z) => 0.0007 * Math.sin(x * 120 + z * 40) * Math.sin(y * 110);
+  push('liver', sdf([
+    ell([-0.045, 1.192, 0.02], [0.102, 0.06, 0.078], [0, 0, 0.25], 0.02),
+    ell([0.035, 1.215, 0.036], [0.052, 0.027, 0.045], [0, 0, -0.18], 0.02),
+    ell([-0.015, 1.125, 0.005], [0.085, 0.035, 0.075], null, 0.02, 's'),
+    ell([0.0, 1.205, 0.075], [0.004, 0.03, 0.01], null, 0.004, 's')
+  ], 0.0022, { margin: 0.012, bin: 0.03, disp: liverDisp }), 'liver', 'liver');
+  push('gallbladder', sdf([cone([-0.03, 1.152, 0.045], [-0.037, 1.138, 0.068], 0.0055, 0.0115, 0.006)], 0.0016, { margin: 0.008, bin: 0.03 }), 'gall', 'liver');
+  // esophagus, stomach, duodenum
+  push('esophagus', tube([[0, 1.565, -0.026], [0.002, 1.47, -0.036], [0.006, 1.38, -0.044], [0.012, 1.3, -0.038], [0.018, 1.25, -0.03], [0.024, 1.228, -0.02]], 0.0062, { rs: 10 }), 'stomach', 'stomach');
+  push('stomach', sdf([
+    ...chain([[0.024, 1.228, -0.02], [0.046, 1.226, -0.006], [0.07, 1.205, 0.012], [0.082, 1.17, 0.03], [0.07, 1.135, 0.046], [0.04, 1.116, 0.053], [0.012, 1.116, 0.05], [-0.008, 1.126, 0.042]], [0.0075, 0.03, 0.04, 0.041, 0.036, 0.029, 0.021, 0.012], 0.018)
+  ], 0.0022, { margin: 0.012, bin: 0.03, disp: (x, y, z) => 0.0005 * Math.sin(y * 300 + x * 80) }), 'stomach', 'stomach');
+  push('duodenum', tube([[-0.008, 1.126, 0.042], [-0.028, 1.118, 0.025], [-0.036, 1.09, 0.006], [-0.028, 1.066, -0.002], [0.0, 1.065, -0.006], [0.024, 1.078, -0.008]], 0.0105, { rs: 12 }), 'intestine', 'stomach');
+  push('spleen', sdf([ell([0.1, 1.186, -0.045], [0.022, 0.046, 0.03], [0.3, 0, -0.3], 0.01), ell([0.085, 1.19, -0.035], [0.012, 0.02, 0.012], null, 0.004, 's')], 0.002, { margin: 0.01, bin: 0.03 }), 'spleen', 'vessels');
+  push('pancreas', sdf(chain([[-0.022, 1.098, 0.01], [0.008, 1.11, 0.0], [0.045, 1.12, -0.01], [0.082, 1.142, -0.03]], [0.017, 0.0115, 0.0105, 0.0075], 0.012), 0.0018, { margin: 0.01, bin: 0.03, disp: (x, y, z) => 0.0011 * Math.sin(x * 320) * Math.sin(y * 300) * Math.sin(z * 310) }), 'pancreas', 'pancreas');
+  // kidneys, adrenals, ureters
+  const urinary = [];
+  for (const s of [1, -1]) {
+    const yk = 1.095 - (s < 0 ? 0.012 : 0);
+    push('kidney' + (s > 0 ? 'L' : 'R'), sdf([ell([s * 0.063, yk, -0.05], [0.022, 0.044, 0.019], [0, 0, s * 0.2], 0.006), ell([s * 0.043, yk, -0.045], [0.011, 0.015, 0.013], null, 0.006, 's')], 0.0018, { margin: 0.01, bin: 0.03 }), 'kidney', 'kidneys');
+    push('adrenal' + (s > 0 ? 'L' : 'R'), sdf([ell([s * 0.054, yk + 0.047, -0.047], [0.014, 0.011, 0.0055], [0, 0, s * 0.55], 0.004)], 0.0016, { margin: 0.008, bin: 0.03 }), 'adrenal', 'kidneys');
+    urinary.push(tube([[s * 0.046, yk - 0.004, -0.045], [s * 0.042, 1.03, -0.035], [s * 0.046, 0.97, -0.02], [s * 0.04, 0.93, 0.0], [s * 0.018, 0.92, 0.03]], 0.0022, { rs: 6 }));
+  }
+  urinary.push(tube([[0, 0.896, 0.045], [0, 0.875, 0.05], [0, 0.86, 0.06]], 0.0025, { rs: 6 }));
+  push('ureters', merge(urinary), 'ureter', 'bladder');
+  push('bladder', sdf([ell([0, 0.918, 0.045], [0.03, 0.025, 0.027], null, 0.01), ell([0, 0.94, 0.05], [0.018, 0.012, 0.016], null, 0.01)], 0.0018, { margin: 0.01, bin: 0.03 }), 'bladder', 'bladder');
+  // reproductive
+  if (F) {
+    push('uterus & ovaries', merge([
+      sdf([ell([0, 0.94, 0.018], [0.022, 0.03, 0.016], [-0.45, 0, 0], 0.01), cone([0, 0.915, 0.0], [0, 0.885, -0.01], 0.009, 0.008, 0.008), ...both([ell([0.046, 0.945, 0.005], [0.01, 0.007, 0.008], null, 0.003)])], 0.0016, { margin: 0.01, bin: 0.03 }),
+      tube([[0.016, 0.958, 0.024], [0.03, 0.962, 0.018], [0.045, 0.958, 0.01], [0.052, 0.948, 0.0]], [0.0022, 0.0035], { rs: 6 }),
+      tube([[-0.016, 0.958, 0.024], [-0.03, 0.962, 0.018], [-0.045, 0.958, 0.01], [-0.052, 0.948, 0.0]], [0.0022, 0.0035], { rs: 6 })
+    ]), 'repro', 'reproductive');
+  } else {
+    push('prostate', sdf([ell([0, 0.888, 0.036], [0.014, 0.012, 0.012], null, 0.004), ...both([ell([0.017, 0.903, 0.02], [0.012, 0.005, 0.005], [0, 0.3, 0.6], 0.004)])], 0.0016, { margin: 0.008, bin: 0.03 }), 'repro', 'reproductive');
+  }
+  // small intestine (space-filling coil)
+  const si = [];
+  const layers = [0.012, 0.033, 0.054];
+  let dir = 1;
+  layers.forEach((z, li) => {
+    const rows = li % 2 === 0 ? [1.07, 1.047, 1.024, 1.001, 0.978] : [0.978, 1.001, 1.024, 1.047, 1.07];
+    rows.forEach((y, ri) => {
+      for (let k = 0; k <= 10; k++) {
+        const t = k / 10, x = dir * (-0.068 + t * 0.136);
+        si.push([x, y + 0.008 * Math.sin(t * Math.PI * 5 + ri + li), z + 0.007 * Math.sin(t * Math.PI * 4 + ri * 1.7)]);
+      }
+      dir *= -1;
+    });
+  });
+  push('small intestine', tube(si, 0.0098, { rs: 12, per: 5 }), 'intestine', 'intestines');
+  const colonPts = [[-0.083, 0.965, 0.022], [-0.09, 1.0, 0.02], [-0.092, 1.06, 0.015], [-0.085, 1.1, 0.02], [-0.06, 1.108, 0.05], [-0.02, 1.085, 0.07], [0.02, 1.085, 0.07], [0.065, 1.11, 0.045], [0.093, 1.12, 0.0], [0.097, 1.06, -0.008], [0.095, 0.99, -0.005], [0.075, 0.945, 0.02], [0.04, 0.93, 0.035], [0.02, 0.945, -0.01], [0.004, 0.935, -0.045]];
+  const haustra = (u, s) => 0.0155 * (0.84 + 0.22 * Math.abs(Math.sin(Math.PI * s / 0.021)));
+  push('colon', merge([
+    tube(colonPts, haustra, { rs: 16, ds: 0.0025 }),
+    tube([[-0.083, 0.97, 0.022], [-0.083, 0.955, 0.024]], [0.016, 0.012], { rs: 14 }),
+    tube([[-0.08, 0.955, 0.026], [-0.076, 0.935, 0.03], [-0.066, 0.925, 0.025], [-0.06, 0.93, 0.015]], [0.0035, 0.003], { rs: 8 }),
+    tube([[0.004, 0.935, -0.045], [0.0, 0.905, -0.058], [0.0, 0.875, -0.05], [0.0, 0.86, -0.04]], [0.014, 0.008], { rs: 14 })
+  ]), 'colon', 'intestines');
+
+  /* ---------------- VESSELS & NERVES ---------------- */
+  progress('Routing vessels and nerves');
+  const art = [], vein = [], nerve = [];
+  const A = (pts, r) => art.push(tube(pts, r, { rs: Math.max(6, Math.round((Array.isArray(r) ? r[0] : r) * 1500)) }));
+  const Vn = (pts, r) => vein.push(tube(pts, r, { rs: Math.max(6, Math.round((Array.isArray(r) ? r[0] : r) * 1500)) }));
+  const N = (pts, r) => nerve.push(tube(pts, r, { rs: 6 }));
+  // aorta
+  A([[-0.004, 1.385, 0.026], [-0.004, 1.418, 0.014], [0.004, 1.428, -0.01], [0.016, 1.405, -0.04], [0.018, 1.36, -0.048], [0.014, 1.25, -0.046], [0.008, 1.14, -0.038], [0.004, 1.04, -0.03], [0.0, 0.985, -0.022]], [0.0122, 0.0092]);
+  // arch branches
+  A([[-0.004, 1.426, 0.006], [-0.012, 1.46, 0.012], [-0.017, 1.475, 0.014]], 0.0062);
+  A([[0.004, 1.43, -0.004], [0.016, 1.48, 0.014], [0.022, 1.52, 0.022], [0.026, 1.585, 0.018]], 0.0045);
+  A([[0.012, 1.427, -0.018], [0.03, 1.47, -0.01], [0.06, 1.485, -0.004], [0.11, 1.475, -0.006], [0.15, 1.432, -0.006]], 0.0048);
+  A([[-0.017, 1.475, 0.014], [-0.022, 1.52, 0.022], [-0.026, 1.585, 0.018]], 0.0045);
+  A([[-0.017, 1.475, 0.014], [-0.03, 1.485, 0.002], [-0.06, 1.487, -0.004], [-0.11, 1.475, -0.006], [-0.15, 1.432, -0.006]], 0.0048);
+  for (const s of [1, -1]) {
+    const P = p => s > 0 ? p : mx(p);
+    // carotids
+    A([[0.026, 1.585, 0.018], [0.03, 1.62, 0.005], [0.028, 1.645, -0.012], [0.02, 1.665, -0.015]].map(P), 0.0032);
+    A([[0.026, 1.585, 0.018], [0.036, 1.615, 0.03], [0.045, 1.625, 0.05], [0.038, 1.64, 0.075]].map(P), 0.0024);
+    A([[0.036, 1.615, 0.03], [0.055, 1.66, 0.02], [0.06, 1.71, 0.01], [0.05, 1.75, 0.02]].map(P), 0.0016);
+    // arm
+    const ax0 = [0.15, 1.432, -0.006];
+    A([ax0, lerpA(0.3, [-0.022, 0, 0.018]), lerpA(0.7, [-0.02, 0, 0.02]), add3(EJ, [-0.01, 0, 0.026])].map(P), [0.0038, 0.0034]);
+    A([add3(EJ, [-0.01, 0, 0.026]), lerpF(0.4, [0.004, 0, 0.024]), add3(WJ, [0.0, 0.006, 0.024]), [0.221, 0.88, 0.03], [0.216, 0.866, 0.01]].map(P), [0.0028, 0.0022]);
+    A([add3(EJ, [-0.01, 0, 0.026]), lerpF(0.35, [-0.014, 0, 0.0]), add3(WJ, [-0.006, 0.006, -0.018]), [0.219, 0.872, -0.018], [0.216, 0.866, 0.01]].map(P), [0.0028, 0.0022]);
+    FINGERS.forEach(fg => A([[0.216, 0.866, fg.pts[0][2] * 0.7], add3(fg.pts[0], [-0.006, 0, 0]), add3(fg.pts[2], [-0.005, 0, 0]), add3(fg.pts[3], [-0.003, 0.004, 0])].map(P), 0.001));
+    // abdominal branches
+    A([[0.003, 1.075, -0.03], [0.025, 1.09, -0.04], [0.042, 1.09, -0.045]].map(P), 0.0028);
+    A([[0.0, 0.985, -0.022], [0.025, 0.96, -0.018], [0.045, 0.94, -0.008]].map(P), 0.0062);
+    A([[0.045, 0.94, -0.008], [0.048, 0.93, -0.035], [0.05, 0.91, -0.05]].map(P), 0.0035);
+    // leg
+    A([[0.045, 0.94, -0.008], [0.072, 0.905, 0.022], [0.082, 0.85, 0.032], lerpT(0.35, [-0.015, 0, 0.03]), lerpT(0.75, [-0.022, 0, 0.0]), add3(KJ, [-0.004, 0.02, -0.03])].map(P), [0.0052, 0.0045]);
+    A([[0.082, 0.85, 0.032], lerpT(0.25, [0.01, 0, 0.0]), lerpT(0.5, [0.012, 0, -0.02])].map(P), 0.003);
+    A([add3(KJ, [-0.004, 0.02, -0.03]), add3(KJ, [0.0, -0.04, -0.03]), lerpS(0.45, [-0.01, 0, -0.025]), add3(AJ, [-0.016, 0.006, -0.012]), [0.09, 0.02, 0.01], [0.1, 0.014, 0.08]].map(P), [0.0036, 0.0022]);
+    A([add3(KJ, [0.0, -0.05, -0.028]), add3(KJ, [0.016, -0.07, 0.008]), lerpS(0.5, [0.012, 0, 0.018]), add3(AJ, [0.0, 0.01, 0.026]), [0.098, 0.05, 0.06], [0.09, 0.03, 0.11]].map(P), [0.0028, 0.0018]);
+    // veins
+    Vn([[0.0, 1.43, 0.024], [0.03, 1.47, 0.012], [0.04, 1.52, 0.016], [0.042, 1.6, 0.006], [0.036, 1.645, -0.02]].map(P), 0.0045);
+    Vn([[0.06, 1.49, 0.01], [0.05, 1.55, 0.035], [0.052, 1.62, 0.04]].map(P), 0.0018);
+    Vn([[0.0, 1.43, 0.024], [0.045, 1.477, 0.012], [0.1, 1.468, 0.004], [0.152, 1.425, 0.004]].map(P), 0.0052);
+    Vn([[0.152, 1.425, 0.004], lerpA(0.35, [-0.026, 0, 0.004]), add3(EJ, [-0.024, 0, 0.012]), lerpF(0.5, [-0.024, 0, -0.008]), add3(WJ, [-0.012, 0, -0.02]), [0.234, 0.88, -0.022]].map(P), [0.0035, 0.0022]);
+    Vn([[0.168, 1.47, 0.03], lerpA(0.3, [0.022, 0, 0.026]), add3(EJ, [0.022, 0, 0.022]), lerpF(0.5, [0.022, 0, 0.02]), add3(WJ, [0.016, 0, 0.02]), [0.238, 0.88, 0.02]].map(P), [0.0022, 0.0018]);
+    Vn([[0.0, 0.99, -0.012], [0.03, 0.965, -0.005], [0.06, 0.935, 0.012], [0.075, 0.905, 0.03], [0.074, 0.85, 0.035], lerpT(0.35, [-0.022, 0, 0.022]), lerpT(0.75, [-0.028, 0, -0.006]), add3(KJ, [-0.012, 0.02, -0.036]), add3(KJ, [-0.008, -0.04, -0.036]), lerpS(0.45, [-0.016, 0, -0.032]), add3(AJ, [-0.02, 0.01, -0.018])].map(P), [0.0062, 0.003]);
+    Vn([[0.074, 0.87, 0.045], lerpT(0.3, [-0.035, 0, 0.032]), lerpT(0.8, [-0.045, 0, 0.0]), add3(KJ, [-0.042, 0, -0.012]), lerpS(0.5, [-0.03, 0, 0.0]), add3(AJ, [-0.025, 0.012, 0.01]), [0.085, 0.04, 0.05]].map(P), [0.0028, 0.0018]);
+    Vn([[0.0, 1.085, -0.012], [0.025, 1.093, -0.035], [0.043, 1.092, -0.043]].map(P), 0.0032);
+    // nerves
+    N([[0.025, 1.52, -0.045], [0.07, 1.48, -0.022], [0.15, 1.425, -0.012], lerpA(0.3, [-0.026, 0, 0.012]), lerpA(0.75, [-0.024, 0, 0.014]), add3(EJ, [-0.016, 0, 0.022]), lerpF(0.5, [-0.002, 0, 0.012]), add3(WJ, [-0.004, 0.004, 0.008]), [0.218, 0.87, 0.008]].map(P), 0.0018);
+    N([[0.15, 1.425, -0.012], lerpA(0.5, [-0.026, 0, -0.008]), add3(EJ, [-0.022, 0, -0.024]), lerpF(0.5, [-0.012, 0, -0.016]), add3(WJ, [-0.006, 0.003, -0.022]), [0.222, 0.86, -0.026]].map(P), 0.0015);
+    N([[0.15, 1.425, -0.012], lerpA(0.3, [0.0, 0, -0.03]), lerpA(0.7, [0.022, 0, -0.012]), add3(EJ, [0.022, 0, 0.012]), lerpF(0.5, [0.018, 0, 0.012]), add3(WJ, [0.012, 0, 0.014])].map(P), 0.0015);
+    N([[0.035, 0.95, -0.068], [0.062, 0.89, -0.078], [0.088, 0.8, -0.06], lerpT(0.6, [0, 0, -0.04]), add3(KJ, [0, 0.07, -0.034])].map(P), 0.0034);
+    N([add3(KJ, [0, 0.07, -0.034]), add3(KJ, [0, -0.02, -0.034]), lerpS(0.4, [-0.004, 0, -0.028]), add3(AJ, [-0.018, 0.01, -0.022]), [0.088, 0.02, 0.02]].map(P), 0.0024);
+    N([add3(KJ, [0, 0.07, -0.034]), add3(KJ, [0.026, 0.01, -0.026]), add3(KJ, [0.034, -0.05, 0.0]), lerpS(0.4, [0.02, 0, 0.02]), add3(AJ, [0.008, 0.012, 0.03]), [0.1, 0.04, 0.08]].map(P), 0.002);
+    N([[0.04, 1.02, -0.02], [0.062, 0.94, 0.02], [0.078, 0.89, 0.038], lerpT(0.2, [0.0, 0, 0.042])].map(P), 0.002);
+    for (let i = 0; i < 12; i++) { const v = thor[i], y = v.y - 0.006, z = spineZ(y); N([[0.012, y, z - 0.014], [0.04, y - 0.003, z - 0.03], [RX[i] * 0.95, y - 0.02, z + 0.018]].map(P), 0.0008); }
+  }
+  // venae cavae, pulmonary vessels, celiac/SMA, portal
+  Vn([[-0.022, 1.392, 0.022], [-0.018, 1.42, 0.02], [0.0, 1.43, 0.024]], 0.0075);
+  Vn([[-0.019, 1.27, 0.002], [-0.022, 1.2, -0.022], [-0.022, 1.1, -0.035], [-0.016, 1.03, -0.03], [0.0, 0.99, -0.012]], [0.0095, 0.0075]);
+  Vn([[-0.022, 1.21, -0.018], [-0.03, 1.2, 0.0], [-0.035, 1.17, 0.012]], 0.004);
+  Vn([[-0.018, 1.165, 0.0], [0.0, 1.12, 0.005], [0.04, 1.135, -0.01], [0.08, 1.16, -0.035]], 0.0045);
+  Vn([[0.0, 1.12, 0.005], [0.0, 1.07, 0.02], [0.005, 1.02, 0.035]], 0.0035);
+  A([[0.012, 1.372, 0.042], [0.02, 1.39, 0.02], [0.045, 1.385, 0.0], [0.065, 1.37, -0.005]], 0.0065);
+  A([[0.012, 1.372, 0.042], [0.0, 1.392, 0.015], [-0.04, 1.385, 0.0], [-0.062, 1.37, -0.005]], 0.0065);
+  for (const s of [1, -1]) for (const dy of [0.012, -0.022]) Vn([[s * 0.06, 1.345 + dy, -0.005], [s * 0.035, 1.338 + dy * 0.4, 0.0], [0.018 * (s > 0 ? 1 : 0.2), 1.338, 0.002]], 0.0038);
+  A([[0.006, 1.16, -0.034], [0.005, 1.165, -0.012], [-0.01, 1.165, -0.005], [-0.03, 1.165, 0.005]], 0.0028);
+  A([[0.005, 1.165, -0.012], [0.04, 1.17, -0.02], [0.08, 1.18, -0.035]], 0.0028);
+  A([[0.004, 1.13, -0.034], [0.002, 1.1, 0.0], [0.0, 1.06, 0.025], [-0.005, 1.0, 0.04]], 0.0034);
+  for (const [y, dx] of [[1.08, 0.04], [1.05, -0.05], [1.03, 0.05], [1.0, -0.04]]) A([[0.0, y, 0.03], [dx * 0.6, y - 0.01, 0.04], [dx, y - 0.02, 0.045]], 0.0015);
+  // spinal cord
+  const cord = [[0, 1.63, -0.036]];
+  for (let y = 1.6; y >= 1.08; y -= 0.04) { const L = y < 1.13, r = L ? 0.0125 : y < 1.5 ? 0.0115 : 0.0085; cord.push([0, y, spineZ(y) - r - 0.006]); }
+  N(cord, [0.0048, 0.0032]);
+  push('arteries', merge(art), 'artery', 'vessels');
+  push('veins', merge(vein), 'vein', 'vessels');
+  push('nerves', merge(nerve), 'nerve');
+  return { parts, eyes, anchors: F ? {} : { breast: [0, 1.345, 0.085] } };
+}
+
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/* =====================================================================
+   PATIENT DATA — edit to load a person, or open the file with a hash:
+   body-health-map.html#codes=E11.65:moderate,I10:mild,M17.11,27447&sex=F
+   Item: { code, severity: controlled|mild|moderate|severe, side: auto|R|L|B, note }
+   CPT codes always show as "procedure".
+   ===================================================================== */
+const PATIENT = {
+  name: 'Sample Member',
+  age: 52,
+  sex: 'M',
+  items: [
+    { code: 'E11.65',  severity: 'moderate',   note: 'A1c 7.8%, on metformin' },
+    { code: 'I10',     severity: 'mild',       note: 'BP 138/88' },
+    { code: 'M17.11',  severity: 'moderate',   note: 'Primary OA, right knee' },
+    { code: 'J45.909', severity: 'controlled', note: 'Rescue inhaler <1x/week' },
+    { code: 'M54.50',  severity: 'mild',       note: 'PT twice a week' },
+    { code: 'K76.0',   severity: 'mild',       note: 'Found on ultrasound' },
+    { code: '83036',   note: 'Quarterly' },
+    { code: '93000',   note: 'Annual' }
+  ]
+};
+
+/* =====================================================================
+   CODE ENGINE
+   ICD-10-CM: every valid code resolves via its 3-character category
+   (ranges below), then site/laterality digits refine it for
+   musculoskeletal (M), injury (S), joint implant (Z96.6) and diabetes
+   complication (E08–E13) codes.
+   CPT: every Category I code resolves by numeric section range;
+   Category II (####F), III (####T) and PLA (####U) are recognized.
+   Descriptions: a built-in set of common ICD-10-CM titles, plus any file
+   you load (CMS ICD-10-CM code/order file, or a CSV/TSV of code,description
+   — e.g. your licensed CPT descriptor file).
+   ===================================================================== */
+const SEV = {
+  procedure:  { label: 'Procedure',  color: '#9b8cff', k: 0.6 },
+  controlled: { label: 'Controlled', color: '#3ccf91', k: 0.55 },
+  mild:       { label: 'Mild',       color: '#f2c94c', k: 0.8 },
+  moderate:   { label: 'Moderate',   color: '#f2994a', k: 1.0 },
+  severe:     { label: 'Severe',     color: '#eb5757', k: 1.3 }
+};
+const RANK = ['procedure', 'controlled', 'mild', 'moderate', 'severe'];
+const SEV_CYCLE = ['controlled', 'mild', 'moderate', 'severe'];
+
+const REGION_NAMES = {
+  brain:'Brain', eyes:'Eyes', ears:'Ears', face:'Mouth, nose & face', throat:'Throat & larynx', thyroid:'Thyroid & parathyroid',
+  heart:'Heart', lungs:'Lungs & airways', breast:'Breast', liver:'Liver & gallbladder', stomach:'Esophagus & stomach',
+  pancreas:'Pancreas', kidneys:'Kidneys & adrenals', intestines:'Intestines & abdomen', bladder:'Bladder & urinary tract',
+  reproductive:'Reproductive organs', vessels:'Blood & blood vessels', bones:'Bones',
+  spine_cervical:'Neck (cervical spine)', spine_thoracic:'Upper back (thoracic spine)', spine_lumbar:'Lower back (lumbar/sacral)',
+  shoulderL:'Left shoulder', shoulderR:'Right shoulder', elbowL:'Left elbow & arm', elbowR:'Right elbow & arm',
+  wristL:'Left wrist & hand', wristR:'Right wrist & hand', hipL:'Left hip & thigh', hipR:'Right hip & thigh',
+  kneeL:'Left knee & leg', kneeR:'Right knee & leg', ankleL:'Left ankle & foot', ankleR:'Right ankle & foot',
+  skin:'Skin', systemic:'Whole body / systemic'
+};
+const ALIAS = {
+  shoulders:['shoulderR','shoulderL'], elbows:['elbowR','elbowL'], wrists:['wristR','wristL'],
+  hips:['hipR','hipL'], knees:['kneeR','kneeL'], ankles:['ankleR','ankleL'],
+  spine:['spine_cervical','spine_thoracic','spine_lumbar'], blood:['vessels']
+};
+const BASE = { shoulders:'shoulder', elbows:'elbow', wrists:'wrist', hips:'hip', knees:'knee', ankles:'ankle' };
+
+// [from category, to category, regions, block title] — first match wins (specific rows first)
+const ICD_TABLE = [
+ ['A00','A09','intestines','Intestinal infectious diseases'],['A15','A19','lungs','Tuberculosis'],
+ ['A50','A64','reproductive','Infections with a predominantly sexual mode of transmission'],['B15','B19','liver','Viral hepatitis'],
+ ['B35','B36','skin','Superficial mycoses'],['A00','B99','systemic','Certain infectious and parasitic diseases'],
+ ['C00','C14','face throat','Malignant neoplasm — lip, oral cavity & pharynx'],['C15','C16','stomach','Malignant neoplasm — esophagus & stomach'],
+ ['C17','C21','intestines','Malignant neoplasm — intestine, colon & rectum'],['C22','C24','liver','Malignant neoplasm — liver & biliary tract'],
+ ['C25','C25','pancreas','Malignant neoplasm — pancreas'],['C26','C26','intestines','Malignant neoplasm — other digestive organs'],
+ ['C30','C32','throat','Malignant neoplasm — nasal cavity, sinuses & larynx'],['C33','C39','lungs','Malignant neoplasm — trachea, bronchus, lung & thorax'],
+ ['C40','C41','bones','Malignant neoplasm — bone & articular cartilage'],['C43','C44','skin','Melanoma & other malignant neoplasms of skin'],
+ ['C45','C45','lungs','Mesothelioma'],['C46','C49','systemic','Malignant neoplasm — soft tissue'],['C4A','C4A','skin','Merkel cell carcinoma'],
+ ['C50','C50','breast','Malignant neoplasm — breast'],['C51','C63','reproductive','Malignant neoplasm — genital organs'],
+ ['C64','C66','kidneys','Malignant neoplasm — kidney & ureter'],['C67','C68','bladder','Malignant neoplasm — bladder & urinary organs'],
+ ['C69','C69','eyes','Malignant neoplasm — eye & adnexa'],['C70','C71','brain','Malignant neoplasm — brain & meninges'],
+ ['C72','C72','spine brain','Malignant neoplasm — spinal cord & CNS'],['C73','C73','thyroid','Malignant neoplasm — thyroid'],
+ ['C74','C75','kidneys thyroid','Malignant neoplasm — adrenal & other endocrine glands'],['C7A','C7A','intestines','Malignant neuroendocrine tumors'],
+ ['C76','C80','systemic','Malignant neoplasm — ill-defined, secondary & unspecified sites'],
+ ['C81','C96','blood','Malignant neoplasm — lymphoid, hematopoietic & related tissue'],
+ ['D00','D00','face stomach','Carcinoma in situ — oral cavity, esophagus & stomach'],['D01','D01','intestines','Carcinoma in situ — other digestive organs'],
+ ['D02','D02','lungs','Carcinoma in situ — respiratory system'],['D03','D04','skin','Melanoma/carcinoma in situ — skin'],
+ ['D05','D05','breast','Carcinoma in situ — breast'],['D06','D07','reproductive','Carcinoma in situ — genital organs'],
+ ['D09','D09','systemic','Carcinoma in situ — other sites'],['D10','D11','face','Benign neoplasm — mouth, pharynx & salivary glands'],
+ ['D12','D13','intestines','Benign neoplasm — colon & digestive system'],['D14','D14','lungs','Benign neoplasm — respiratory system'],
+ ['D15','D15','heart','Benign neoplasm — intrathoracic organs'],['D16','D16','bones','Benign neoplasm — bone & cartilage'],
+ ['D17','D23','skin','Benign neoplasm — skin, fat & soft tissue'],['D24','D24','breast','Benign neoplasm — breast'],
+ ['D25','D29','reproductive','Benign neoplasm — genital organs'],['D30','D30','kidneys bladder','Benign neoplasm — urinary organs'],
+ ['D31','D31','eyes','Benign neoplasm — eye & adnexa'],['D32','D33','brain','Benign neoplasm — brain & CNS'],
+ ['D34','D34','thyroid','Benign neoplasm — thyroid'],['D35','D36','systemic','Benign neoplasm — other endocrine & unspecified sites'],
+ ['D3A','D3A','intestines','Benign neuroendocrine tumors'],['D37','D37','intestines','Neoplasm of uncertain behavior — digestive'],
+ ['D38','D38','lungs','Neoplasm of uncertain behavior — respiratory'],['D39','D40','reproductive','Neoplasm of uncertain behavior — genital organs'],
+ ['D41','D41','kidneys bladder','Neoplasm of uncertain behavior — urinary organs'],['D42','D43','brain','Neoplasm of uncertain behavior — brain & CNS'],
+ ['D44','D44','thyroid','Neoplasm of uncertain behavior — endocrine glands'],['D45','D47','blood','Neoplasm of uncertain behavior — blood-forming tissue'],
+ ['D48','D49','systemic','Neoplasm of uncertain or unspecified behavior'],['D86','D86','lungs','Sarcoidosis'],
+ ['D50','D89','blood','Diseases of the blood & immune mechanism'],
+ ['E00','E07','thyroid','Disorders of thyroid gland'],['E08','E13','pancreas','Diabetes mellitus'],
+ ['E15','E16','pancreas','Other disorders of glucose regulation & pancreatic internal secretion'],['E20','E21','thyroid','Disorders of parathyroid gland'],
+ ['E22','E23','brain','Disorders of pituitary gland'],['E24','E27','kidneys','Disorders of adrenal gland'],
+ ['E28','E29','reproductive','Ovarian & testicular dysfunction'],['E65','E68','systemic','Overweight, obesity & other hyperalimentation'],
+ ['E78','E78','blood','Disorders of lipoprotein metabolism & other lipidemias'],['E84','E84','lungs intestines','Cystic fibrosis'],
+ ['E00','E89','systemic','Endocrine, nutritional & metabolic diseases'],
+ ['F17','F17','brain lungs','Nicotine dependence'],['F01','F99','brain','Mental, behavioral & neurodevelopmental disorders'],
+ ['G50','G53','face','Disorders of cranial nerves'],['G54','G55','spine','Nerve root & plexus disorders'],
+ ['G56','G56','wrists','Mononeuropathies of upper limb'],['G57','G57','ankles knees','Mononeuropathies of lower limb'],
+ ['G60','G65','ankles wrists','Polyneuropathies & other disorders of the peripheral nervous system'],
+ ['G70','G73','systemic','Diseases of myoneural junction & muscle'],['G89','G89','systemic','Pain, not elsewhere classified'],
+ ['G95','G95','spine','Other diseases of spinal cord'],['G00','G99','brain','Diseases of the nervous system'],
+ ['H00','H59','eyes','Diseases of the eye & adnexa'],['H60','H95','ears','Diseases of the ear & mastoid process'],
+ ['I00','I09','heart','Rheumatic heart disease'],['I12','I13','heart blood kidneys','Hypertensive heart and/or chronic kidney disease'],
+ ['I10','I16','heart blood','Hypertensive diseases'],['I20','I25','heart','Ischemic heart diseases'],
+ ['I26','I28','lungs heart','Pulmonary heart disease & diseases of pulmonary circulation'],['I30','I5A','heart','Other forms of heart disease'],
+ ['I60','I69','brain blood','Cerebrovascular diseases'],['I70','I79','blood','Diseases of arteries, arterioles & capillaries'],
+ ['I80','I89','blood','Diseases of veins, lymphatic vessels & lymph nodes'],['I95','I99','blood','Other disorders of the circulatory system'],
+ ['J00','J06','throat','Acute upper respiratory infections'],['J30','J39','throat','Other diseases of upper respiratory tract'],
+ ['J00','J99','lungs','Diseases of the respiratory system'],
+ ['K00','K14','face','Diseases of oral cavity & salivary glands'],['K20','K31','stomach','Diseases of esophagus, stomach & duodenum'],
+ ['K70','K77','liver','Diseases of liver'],['K80','K83','liver','Disorders of gallbladder & biliary tract'],
+ ['K85','K86','pancreas','Diseases of pancreas'],['K95','K95','stomach','Complications of bariatric procedures'],
+ ['K00','K95','intestines','Diseases of the digestive system'],
+ ['L00','L99','skin','Diseases of the skin & subcutaneous tissue'],
+ ['M05','M06','wrists knees','Rheumatoid arthritis'],['M10','M10','ankles','Gout'],['M1A','M1A','ankles','Chronic gout'],
+ ['M15','M15','knees hips wrists','Polyosteoarthritis'],['M16','M16','hips','Osteoarthritis of hip'],['M17','M17','knees','Osteoarthritis of knee'],
+ ['M18','M18','wrists','Osteoarthritis of first carpometacarpal joint'],['M22','M23','knees','Disorders of patella & internal derangement of knee'],
+ ['M26','M27','face','Dentofacial anomalies & diseases of the jaws'],['M30','M36','systemic','Systemic connective tissue disorders'],
+ ['M40','M54','spine','Dorsopathies'],['M75','M75','shoulders','Shoulder lesions'],['M79','M79','systemic','Other soft tissue disorders'],
+ ['M80','M81','spine hips','Osteoporosis'],['M80','M94','bones','Osteopathies & chondropathies'],
+ ['M00','M99','bones','Diseases of the musculoskeletal system & connective tissue'],
+ ['N00','N29','kidneys','Diseases of the kidney & ureter'],['N30','N39','bladder','Other diseases of the urinary system'],
+ ['N40','N53','reproductive','Diseases of male genital organs'],['N60','N65','breast','Disorders of breast'],
+ ['N70','N98','reproductive','Diseases of female pelvic & genital organs'],['N99','N99','systemic','Intraoperative & postprocedural genitourinary complications'],
+ ['O24','O24','reproductive pancreas','Diabetes mellitus in pregnancy, childbirth & the puerperium'],
+ ['O00','O9A','reproductive','Pregnancy, childbirth & the puerperium'],['P00','P96','systemic','Certain conditions originating in the perinatal period'],
+ ['Q00','Q07','brain','Congenital malformations — nervous system'],['Q10','Q15','eyes','Congenital malformations — eye'],
+ ['Q16','Q17','ears','Congenital malformations — ear'],['Q18','Q18','face','Congenital malformations — face & neck'],
+ ['Q20','Q24','heart','Congenital malformations — heart'],['Q25','Q28','blood','Congenital malformations — great vessels & circulation'],
+ ['Q30','Q34','lungs','Congenital malformations — respiratory system'],['Q35','Q38','face','Cleft lip, cleft palate & mouth malformations'],
+ ['Q39','Q40','stomach','Congenital malformations — esophagus & stomach'],['Q41','Q43','intestines','Congenital malformations — intestine'],
+ ['Q44','Q44','liver','Congenital malformations — gallbladder, bile ducts & liver'],['Q45','Q45','pancreas','Other congenital malformations of digestive system'],
+ ['Q50','Q56','reproductive','Congenital malformations — genital organs'],['Q60','Q64','kidneys','Congenital malformations — urinary system'],
+ ['Q65','Q65','hips','Congenital deformities of hip'],['Q66','Q66','ankles','Congenital deformities of feet'],
+ ['Q67','Q79','bones','Congenital malformations — musculoskeletal system'],['Q80','Q84','skin','Congenital malformations — integument'],
+ ['Q85','Q99','systemic','Other congenital malformations & chromosomal abnormalities'],
+ ['R00','R03','heart','Symptoms — heartbeat & blood pressure'],['R04','R06','lungs','Symptoms — breathing'],
+ ['R07','R07','heart lungs','Pain in throat & chest'],['R09','R09','lungs','Other symptoms — circulatory & respiratory'],
+ ['R10','R10','intestines','Abdominal & pelvic pain'],['R11','R12','stomach','Nausea, vomiting & heartburn'],['R13','R13','throat','Aphagia & dysphagia'],
+ ['R16','R17','liver','Hepatomegaly, splenomegaly & jaundice'],['R14','R19','intestines','Other symptoms — digestive system & abdomen'],
+ ['R20','R23','skin','Symptoms — skin & subcutaneous tissue'],['R25','R29','brain','Symptoms — nervous & musculoskeletal systems'],
+ ['R30','R39','bladder','Symptoms — urinary system'],['R40','R49','brain','Symptoms — cognition, perception, emotion, behavior & speech'],
+ ['R51','R51','brain','Headache'],['R73','R73','pancreas','Elevated blood glucose level'],['R70','R79','blood','Abnormal findings on examination of blood'],
+ ['R80','R82','kidneys','Abnormal findings on examination of urine'],['R00','R99','systemic','Symptoms, signs & abnormal findings'],
+ ['S00','S03','face','Injuries to the head — face, skull & jaw'],['S04','S05','eyes','Injury of eye & orbit'],['S06','S09','brain','Intracranial & other head injuries'],
+ ['S10','S19','spine_cervical','Injuries to the neck'],['S20','S29','lungs','Injuries to the thorax'],
+ ['S30','S39','spine_lumbar intestines','Injuries to abdomen, lower back, lumbar spine & pelvis'],['S40','S49','shoulders','Injuries to shoulder & upper arm'],
+ ['S50','S59','elbows','Injuries to elbow & forearm'],['S60','S69','wrists','Injuries to wrist, hand & fingers'],['S70','S79','hips','Injuries to hip & thigh'],
+ ['S80','S89','knees','Injuries to knee & lower leg'],['S90','S99','ankles','Injuries to ankle & foot'],
+ ['T15','T15','eyes','Foreign body on external eye'],['T16','T16','ears','Foreign body in ear'],['T17','T17','lungs throat','Foreign body in respiratory tract'],
+ ['T18','T18','stomach intestines','Foreign body in alimentary tract'],['T19','T19','bladder reproductive','Foreign body in genitourinary tract'],
+ ['T20','T34','skin','Burns, corrosions & frostbite'],['T82','T82','heart blood','Complications of cardiac & vascular prosthetic devices'],
+ ['T84','T84','bones','Complications of internal orthopedic devices'],['T00','T88','systemic','Injury, poisoning & other consequences of external causes'],
+ ['U07','U07','lungs','Emergency use codes (incl. COVID-19)'],['U00','U85','systemic','Codes for special purposes'],
+ ['V00','Y99','systemic','External causes of morbidity'],
+ ['Z3A','Z3A','reproductive','Weeks of gestation'],['Z30','Z39','reproductive','Encounters related to reproduction'],
+ ['Z95','Z95','heart','Presence of cardiac & vascular implants & grafts'],['Z96','Z96','bones','Presence of other functional implants'],
+ ['Z00','Z99','systemic','Factors influencing health status & contact with health services']
+];
+// Code-prefix overrides (undotted), checked longest-first
+const ICD_OVERRIDE = {
+  G4733:'lungs throat', G47:'brain', B20:'systemic', F17:'brain lungs',
+  M542:'spine_cervical', M545:'spine_lumbar', M546:'spine_thoracic', M543:'spine_lumbar hips', M544:'spine_lumbar hips', M50:'spine_cervical',
+  M797:'systemic', M700:'wrists', M701:'wrists', M702:'elbows', M703:'elbows', M704:'knees', M705:'knees', M706:'hips', M707:'hips',
+  M760:'hips', M761:'hips', M762:'hips', M763:'knees', M764:'knees', M765:'knees', M766:'ankles', M767:'ankles',
+  M770:'elbows', M771:'elbows', M772:'wrists', M773:'ankles', M774:'ankles', M775:'ankles',
+  S092:'ears', T86:'systemic', T861:'kidneys', T862:'heart', T863:'heart lungs', T864:'liver', T868:'lungs',
+  Z940:'kidneys', Z941:'heart', Z942:'lungs', Z943:'heart lungs', Z944:'liver', Z992:'kidneys', Z9981:'lungs',
+  Z951:'heart blood', Z87891:'lungs', Z794:'pancreas', Z7984:'pancreas', Z8673:'brain'
+};
+const OVERRIDE_KEYS = Object.keys(ICD_OVERRIDE).sort((a, b) => b.length - a.length);
+const ALPHA_CATS = new Set(['C4A','C7A','C7B','D3A','I5A','M1A','O9A','Z3A']);
+const M_SITE_CATS = new Set(['M00','M01','M02','M05','M06','M07','M08','M10','M11','M12','M13','M14','M19','M1A','M21','M24','M25','M60','M61','M62','M63','M65','M66','M67','M71','M80','M84','M85','M86','M87','M89']);
+const M_SITE = { '1':'shoulders', '2':'elbows', '3':'wrists', '4':'wrists', '5':'hips', '6':'knees', '7':'ankles' };
+const SPINE_SITE = { '0':['spine'], '1':['spine_cervical'], '2':['spine_cervical'], '3':['spine_cervical','spine_thoracic'], '4':['spine_thoracic'],
+  '5':['spine_thoracic','spine_lumbar'], '6':['spine_lumbar'], '7':['spine_lumbar'], '8':['spine_lumbar'], '9':['spine'] };
+
+// CPT: [low, high, regions, section] — first match wins. Section names only (no AMA descriptors).
+const CPT_TABLE = [
+ [100,222,'brain face','Anesthesia — head'],[300,352,'throat spine_cervical','Anesthesia — neck'],[400,474,'lungs','Anesthesia — thorax'],
+ [500,580,'heart lungs','Anesthesia — intrathoracic'],[600,670,'spine','Anesthesia — spine & spinal cord'],[700,797,'stomach liver','Anesthesia — upper abdomen'],
+ [800,882,'intestines','Anesthesia — lower abdomen'],[902,952,'reproductive bladder','Anesthesia — perineum'],[1112,1274,'hips','Anesthesia — pelvis, hip & upper leg'],
+ [1320,1444,'knees','Anesthesia — knee & popliteal area'],[1462,1522,'ankles','Anesthesia — lower leg, ankle & foot'],[1610,1682,'shoulders','Anesthesia — shoulder & axilla'],
+ [1710,1782,'elbows','Anesthesia — upper arm & elbow'],[1810,1860,'wrists','Anesthesia — forearm, wrist & hand'],[1951,1953,'skin','Anesthesia — burn procedures'],
+ [1958,1969,'reproductive','Anesthesia — obstetric'],[100,1999,'systemic','Anesthesia'],
+ [19000,19499,'breast','Surgery — breast'],[10004,19499,'skin','Surgery — integumentary system'],
+ [20100,20999,'bones','Surgery — musculoskeletal (general)'],[21010,21499,'face','Surgery — musculoskeletal, head'],[21501,21899,'lungs','Surgery — musculoskeletal, neck & thorax'],
+ [22010,22899,'spine','Surgery — spine'],[22900,22999,'intestines','Surgery — musculoskeletal, abdomen'],[23000,23929,'shoulders','Surgery — shoulder'],
+ [23930,24999,'elbows','Surgery — humerus & elbow'],[25000,26989,'wrists','Surgery — forearm, wrist & hand'],[26990,27299,'hips','Surgery — pelvis & hip joint'],
+ [27301,27599,'knees','Surgery — femur & knee joint'],[27600,28899,'ankles','Surgery — leg, ankle & foot'],
+ [29800,29828,'shoulders','Endoscopy/arthroscopy — shoulder'],[29830,29838,'elbows','Endoscopy/arthroscopy — elbow'],[29840,29848,'wrists','Endoscopy/arthroscopy — wrist'],
+ [29860,29863,'hips','Endoscopy/arthroscopy — hip'],[29866,29889,'knees','Endoscopy/arthroscopy — knee'],[29891,29899,'ankles','Endoscopy/arthroscopy — ankle'],
+ [29000,29999,'bones','Surgery — casts, strapping & endoscopy'],
+ [30000,31299,'face','Surgery — nose & accessory sinuses'],[31300,31599,'throat','Surgery — larynx'],[31600,32999,'lungs','Surgery — trachea, bronchi, lungs & pleura'],
+ [33010,33999,'heart','Surgery — heart & pericardium'],[34001,37799,'blood','Surgery — arteries & veins'],[38100,38999,'systemic','Surgery — hemic & lymphatic systems'],
+ [39000,39599,'lungs','Surgery — mediastinum & diaphragm'],[42820,42999,'throat','Surgery — pharynx, adenoids & tonsils'],
+ [40490,42999,'face','Surgery — lips, mouth, palate & salivary glands'],[43020,43999,'stomach','Surgery — esophagus & stomach'],
+ [44005,46999,'intestines','Surgery — intestines, appendix, rectum & anus'],[47000,47999,'liver','Surgery — liver & biliary tract'],
+ [48000,48999,'pancreas','Surgery — pancreas'],[49000,49999,'intestines','Surgery — abdomen, peritoneum & omentum'],
+ [50010,50999,'kidneys','Surgery — kidney & ureter'],[51020,53899,'bladder','Surgery — bladder & urethra'],
+ [54000,59899,'reproductive','Surgery — genital system & maternity care'],[60000,60522,'thyroid','Surgery — thyroid, parathyroid & thymus'],
+ [60540,60699,'kidneys','Surgery — adrenal & other endocrine'],[61000,62258,'brain','Surgery — skull, meninges & brain'],
+ [62263,63746,'spine','Surgery — spine & spinal cord'],[64400,64999,'systemic','Surgery — extracranial & peripheral nerves'],
+ [65091,68899,'eyes','Surgery — eye & ocular adnexa'],[69000,69979,'ears','Surgery — auditory system'],[69990,69990,'systemic','Surgery — operating microscope'],
+ [70450,70559,'brain','Radiology — head & brain imaging'],[70010,70499,'face','Radiology — head & neck'],[71045,71555,'lungs heart','Radiology — chest'],
+ [72020,72159,'spine','Radiology — spine'],[72170,72295,'hips spine_lumbar','Radiology — pelvis & spinal procedures'],
+ [73000,73225,'shoulders elbows wrists','Radiology — upper extremities'],[73501,73725,'hips knees ankles','Radiology — lower extremities'],
+ [74018,74485,'intestines stomach','Radiology — abdomen & gastrointestinal'],[75557,75580,'heart','Radiology — cardiac imaging'],
+ [75600,75989,'blood','Radiology — vascular procedures'],[76536,76536,'thyroid','Ultrasound — head & neck'],[76641,76642,'breast','Ultrasound — breast'],
+ [76700,76775,'liver kidneys','Ultrasound — abdomen & retroperitoneum'],[76801,76828,'reproductive','Ultrasound — obstetrical'],
+ [76830,76873,'reproductive bladder','Ultrasound — pelvis'],[76881,76886,'bones','Ultrasound — extremities'],[77046,77067,'breast','Radiology — breast'],
+ [77071,77086,'bones spine hips','Radiology — bone & joint studies'],[77261,77799,'systemic','Radiation oncology'],
+ [78012,78099,'thyroid','Nuclear medicine — endocrine'],[78102,78199,'blood','Nuclear medicine — hematopoietic & lymphatic'],
+ [78201,78299,'liver intestines','Nuclear medicine — gastrointestinal'],[78300,78399,'bones','Nuclear medicine — musculoskeletal'],
+ [78414,78499,'heart','Nuclear medicine — cardiovascular'],[78579,78599,'lungs','Nuclear medicine — respiratory'],
+ [78600,78699,'brain','Nuclear medicine — nervous system'],[78700,78799,'kidneys bladder','Nuclear medicine — genitourinary'],
+ [70010,79999,'systemic','Radiology'],
+ [80061,80061,'blood','Laboratory — lipids'],[80069,80069,'kidneys','Laboratory — renal'],[80074,80076,'liver','Laboratory — hepatic'],
+ [82947,82962,'pancreas','Laboratory — glucose'],[83036,83037,'pancreas','Laboratory — glycated hemoglobin'],[82565,82575,'kidneys','Laboratory — creatinine'],
+ [84152,84154,'reproductive','Laboratory — prostate-specific antigen'],[84436,84482,'thyroid','Laboratory — thyroid'],
+ [85002,85999,'blood','Laboratory — hematology & coagulation'],[80047,89398,'systemic','Pathology & laboratory'],
+ [90785,90899,'brain','Medicine — psychiatry'],[90935,90999,'kidneys','Medicine — dialysis'],[91010,91299,'stomach intestines','Medicine — gastroenterology'],
+ [92002,92499,'eyes','Medicine — ophthalmology'],[92502,92700,'ears throat','Medicine — otorhinolaryngologic services'],
+ [93880,93998,'blood','Medicine — noninvasive vascular diagnostic studies'],[92920,93799,'heart','Medicine — cardiovascular'],
+ [94002,94799,'lungs','Medicine — pulmonary'],[95004,95199,'systemic','Medicine — allergy & clinical immunology'],
+ [95249,95251,'pancreas','Medicine — continuous glucose monitoring'],[95700,96020,'brain','Medicine — neurology & neuromuscular procedures'],
+ [96105,96171,'brain','Medicine — central nervous system & behavioral assessments'],[96360,96549,'systemic','Medicine — infusions, injections & chemotherapy'],
+ [96900,96999,'skin','Medicine — special dermatological procedures'],[97010,97799,'bones','Medicine — physical medicine & rehabilitation'],
+ [98925,98942,'spine','Medicine — osteopathic & chiropractic manipulative treatment'],[99202,99499,'systemic','Evaluation & management'],
+ [90281,99607,'systemic','Medicine']
+];
+
+// Built-in ICD-10-CM titles for common codes (public domain, CMS). Load the full CMS file for every code.
+const DESC = {
+ E119:'Type 2 diabetes mellitus without complications', E1165:'Type 2 diabetes mellitus with hyperglycemia', E1122:'Type 2 diabetes mellitus with diabetic chronic kidney disease',
+ E1140:'Type 2 diabetes mellitus with diabetic neuropathy, unspecified', E1142:'Type 2 diabetes mellitus with diabetic polyneuropathy', E10_9:'',
+ E109:'Type 1 diabetes mellitus without complications', R7303:'Prediabetes', E039:'Hypothyroidism, unspecified', E669:'Obesity, unspecified',
+ E6601:'Morbid (severe) obesity due to excess calories', E785:'Hyperlipidemia, unspecified', E7800:'Pure hypercholesterolemia, unspecified', E559:'Vitamin D deficiency, unspecified',
+ I10:'Essential (primary) hypertension', I2510:'Atherosclerotic heart disease of native coronary artery without angina pectoris', I4891:'Unspecified atrial fibrillation',
+ I509:'Heart failure, unspecified', I639:'Cerebral infarction, unspecified', I739:'Peripheral vascular disease, unspecified', I219:'Acute myocardial infarction, unspecified',
+ J45909:'Unspecified asthma, uncomplicated', J449:'Chronic obstructive pulmonary disease, unspecified', J189:'Pneumonia, unspecified organism',
+ J069:'Acute upper respiratory infection, unspecified', G4733:'Obstructive sleep apnea (adult) (pediatric)', N1830:'Chronic kidney disease, stage 3 unspecified',
+ N184:'Chronic kidney disease, stage 4 (severe)', N186:'End stage renal disease', N200:'Calculus of kidney', N390:'Urinary tract infection, site not specified',
+ N400:'Benign prostatic hyperplasia without lower urinary tract symptoms', N3281:'Overactive bladder', K219:'Gastro-esophageal reflux disease without esophagitis',
+ K760:'Fatty (change of) liver, not elsewhere classified', K7581:'Nonalcoholic steatohepatitis (NASH)', K5090:"Crohn's disease, unspecified, without complications",
+ K5190:'Ulcerative colitis, unspecified, without complications', K589:'Irritable bowel syndrome without diarrhea', K5730:'Diverticulosis of large intestine without perforation or abscess without bleeding',
+ F329:'Major depressive disorder, single episode, unspecified', F331:'Major depressive disorder, recurrent, moderate', F411:'Generalized anxiety disorder',
+ F419:'Anxiety disorder, unspecified', F909:'Attention-deficit hyperactivity disorder, unspecified type', F1020:'Alcohol dependence, uncomplicated',
+ F4310:'Post-traumatic stress disorder, unspecified', F17210:'Nicotine dependence, cigarettes, uncomplicated', G43909:'Migraine, unspecified, not intractable, without status migrainosus',
+ G40909:'Epilepsy, unspecified, not intractable, without status epilepticus', G309:"Alzheimer's disease, unspecified", G5600:'Carpal tunnel syndrome, unspecified upper limb',
+ G629:'Polyneuropathy, unspecified', M1711:'Unilateral primary osteoarthritis, right knee', M1712:'Unilateral primary osteoarthritis, left knee',
+ M170:'Bilateral primary osteoarthritis of knee', M1611:'Unilateral primary osteoarthritis, right hip', M1612:'Unilateral primary osteoarthritis, left hip',
+ M160:'Bilateral primary osteoarthritis of hip', M5450:'Low back pain, unspecified', M542:'Cervicalgia', M5416:'Radiculopathy, lumbar region',
+ M5116:'Intervertebral disc disorders with radiculopathy, lumbar region', M810:'Age-related osteoporosis without current pathological fracture',
+ M069:'Rheumatoid arthritis, unspecified', M109:'Gout, unspecified', M797:'Fibromyalgia', M25561:'Pain in right knee', M25562:'Pain in left knee',
+ M25511:'Pain in right shoulder', M25512:'Pain in left shoulder', M47816:'Spondylosis without myelopathy or radiculopathy, lumbar region',
+ M4806:'Spinal stenosis, lumbar region', L400:'Psoriasis vulgaris', L209:'Atopic dermatitis, unspecified', L700:'Acne vulgaris',
+ C3490:'Malignant neoplasm of unspecified part of unspecified bronchus or lung', C61:'Malignant neoplasm of prostate', C189:'Malignant neoplasm of colon, unspecified',
+ C439:'Malignant melanoma of skin, unspecified', H259:'Unspecified age-related cataract', H409:'Unspecified glaucoma', H9190:'Unspecified hearing loss, unspecified ear',
+ H6690:'Otitis media, unspecified, unspecified ear', D649:'Anemia, unspecified', D509:'Iron deficiency anemia, unspecified', Z794:'Long term (current) use of insulin',
+ Z6841:'Body mass index [BMI] 40.0-44.9, adult', Z96651:'Presence of right artificial knee joint', Z96652:'Presence of left artificial knee joint',
+ Z951:'Presence of aortocoronary bypass graft', Z992:'Dependence on renal dialysis', Z87891:'Personal history of nicotine dependence', U071:'COVID-19',
+ R079:'Chest pain, unspecified', R109:'Unspecified abdominal pain', R519:'Headache, unspecified', Z0000:'Encounter for general adult medical examination without abnormal findings'
+};
+delete DESC.E10_9;
+let loadedCount = 0;
+
+function normCode(raw) { return String(raw).trim().toUpperCase().replace(/[\s.]/g, ''); }
+function codeType(c) {
+  if (/^\d{5}$/.test(c) || /^\d{4}[FTU]$/.test(c)) return 'CPT';
+  if (/^[A-Z]\d[0-9A-Z][0-9A-Z]{0,4}$/.test(c)) {
+    const cat = c.slice(0, 3);
+    if (/^[A-Z]\d\d$/.test(cat) || ALPHA_CATS.has(cat)) return 'ICD';
+  }
+  return null;
+}
+const fmtICD = c => c.length > 3 ? c.slice(0, 3) + '.' + c.slice(3) : c;
+const lat = (group, ch) => !BASE[group] ? [group] : ch === '1' ? [BASE[group] + 'R'] : ch === '2' ? [BASE[group] + 'L'] : [group];
+function expand(list) { return [...new Set(list.flatMap(r => ALIAS[r] || [r]))].filter(r => REGION_NAMES[r]); }
+
+function refineICD(c, regs) {
+  const cat = c.slice(0, 3), L = c[0], n = /^\d\d$/.test(cat.slice(1)) ? +cat.slice(1) : NaN;
+  if (L === 'E' && n >= 8 && n <= 13 && c.length >= 4) {          // diabetes complication 4th char
+    const d = c[3], add = { '2': 'kidneys', '3': 'eyes', '4': 'ankles', '5': 'blood' }[d];
+    if (add) regs = ['pancreas', add];
+    if (d === '6' && c.length >= 5) { const a2 = { '1': 'ankles', '2': 'skin', '3': 'face' }[c[4]]; if (a2) regs = ['pancreas', a2]; }
+  }
+  if (L === 'M') {
+    if (M_SITE_CATS.has(cat) && c.length >= 5 && M_SITE[c[4]]) regs = lat(M_SITE[c[4]], c[5]);
+    else if (['M16', 'M17', 'M18'].includes(cat) && c.length >= 5) regs = lat(regs[0], c[4]);
+    else if (['M75', 'M76', 'M77'].includes(cat) && c.length >= 5) regs = regs.flatMap(g => lat(g, c[c.length - 1]));
+    else if (n >= 40 && n <= 54 && n !== 50 && !['M542', 'M543', 'M544', 'M545', 'M546'].some(p => c.startsWith(p))) {
+      if (c.length >= 5 || (cat === 'M45' && c.length >= 4)) { const s = SPINE_SITE[c[c.length - 1]]; if (s) regs = s; }
+    }
+  }
+  if (L === 'S' && n >= 40 && c.length >= 6) regs = regs.flatMap(g => lat(g, c[5]));
+  if (c.startsWith('Z966') && c.length >= 5) {
+    const s = { '1': 'shoulders', '2': 'elbows', '3': 'wrists', '4': 'hips', '5': 'knees', '6': 'ankles' }[c[4]];
+    if (s) regs = lat(s, c[5]);
+  }
+  return regs;
+}
+
+function applySide(regs, side) {
+  if (!side || side === 'auto') return regs;
+  const out = [];
+  for (const r of regs) {
+    const m = r.match(/^(shoulder|elbow|wrist|hip|knee|ankle)([LR])$/);
+    if (!m) { out.push(r); continue; }
+    if (side === 'B') out.push(m[1] + 'R', m[1] + 'L'); else out.push(m[1] + side);
+  }
+  return [...new Set(out)];
+}
+
+function resolveCode(raw, side = 'auto') {
+  const c = normCode(raw), type = codeType(c);
+  if (!type) return null;
+  if (type === 'ICD') {
+    const cat = c.slice(0, 3);
+    const row = ICD_TABLE.find(([a, b]) => cat >= a && cat <= b);
+    if (!row) return null;
+    const ok = OVERRIDE_KEYS.find(k => c.startsWith(k));
+    let regs = (ok ? ICD_OVERRIDE[ok] : row[2]).split(' ');
+    regs = refineICD(c, regs);
+    regs = applySide(expand(regs), side);
+    return { key: c, code: fmtICD(c), type: 'ICD-10-CM', group: row[3], desc: DESC[c] || null, regions: regs };
+  }
+  let group, regs;
+  if (/F$/.test(c)) { group = 'CPT Category II — performance measurement'; regs = ['systemic']; }
+  else if (/T$/.test(c)) { group = 'CPT Category III — emerging technology'; regs = ['systemic']; }
+  else if (/U$/.test(c)) { group = 'CPT Proprietary Laboratory Analyses (PLA)'; regs = ['systemic']; }
+  else {
+    const n = +c, row = CPT_TABLE.find(([a, b]) => n >= a && n <= b);
+    if (!row) return null;
+    group = row[3]; regs = row[2].split(' ');
+  }
+  return { key: c, code: c, type: 'CPT', group, desc: DESC[c] || null, regions: applySide(expand(regs), side) };
+}
+const titleOf = r => r.desc || r.group;
+
+/* ===================================================================== 3D */
+const canvas = document.getElementById('c');
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.45;
+
+const camera = new THREE.PerspectiveCamera(32, 1, 0.005, 50);
+const HOME = { pos: new THREE.Vector3(0, 1.12, 3.7), target: new THREE.Vector3(0, 0.95, 0) };
+camera.position.copy(HOME.pos);
+const controls = new OrbitControls(camera, canvas);
+controls.target.copy(HOME.target);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.minDistance = 0.18; controls.maxDistance = 6; controls.autoRotateSpeed = 1.2;
+
+// lights ride with the camera so the body is always well lit from the viewer's side
+scene.add(camera);
+const hemi = new THREE.HemisphereLight(0xfffaf2, 0x3a3632, 0.55); scene.add(hemi);
+const key = new THREE.DirectionalLight(0xfff6ea, 2.4); key.position.set(-0.55, 0.75, 0.9); camera.add(key);
+const rim = new THREE.DirectionalLight(0xdbe8ff, 1.5); rim.position.set(0.8, 0.35, -0.9); camera.add(rim);
+const fill = new THREE.DirectionalLight(0xffe2cc, 0.45); fill.position.set(0.9, -0.2, 0.6); camera.add(fill);
+for (const l of [key, rim, fill]) { l.target.position.set(0, 0, -1); camera.add(l.target); }
+
+const xrayMat = new THREE.ShaderMaterial({
+  uniforms: { uColor: { value: new THREE.Color('#6fd3ff') }, uTime: { value: 0 } },
+  vertexShader: `
+    varying vec3 vN; varying vec3 vV; varying float vY;
+    void main(){
+      vec4 mv = modelViewMatrix * vec4(position,1.0);
+      vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
+      vY = (modelMatrix * vec4(position,1.0)).y;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    uniform vec3 uColor; uniform float uTime;
+    varying vec3 vN; varying vec3 vV; varying float vY;
+    void main(){
+      float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
+      float rim = pow(f, 2.6);
+      float scanY = mod(uTime * 0.32, 2.6) - 0.3;
+      float band = exp(-pow((vY - scanY) * 28.0, 2.0));
+      float a = 0.018 + rim * 0.5 + band * 0.14;
+      gl_FragColor = vec4(uColor * (0.3 + rim * 1.3 + band * 1.2), a);
+    }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide
+});
+const skinMat = new THREE.MeshPhysicalMaterial({
+  color: new THREE.Color('#d2a58a'), roughness: 0.62, clearcoat: 0.04, clearcoatRoughness: 0.7,
+  sheen: 0.55, sheenRoughness: 0.6, sheenColor: new THREE.Color('#ffd9c4'), side: THREE.DoubleSide
+});
+// cheap subsurface look: warm the terminator and let a little light wrap around the form
+skinMat.onBeforeCompile = sh => {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    { float ndv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.32, 0.10, 0.06) * (1.0 - ndv) * 0.9; }`);
+};
+const garmentMat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color('#3a4250'), roughness: 0.9, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color('#8fa0b8'), side: THREE.DoubleSide });
+
+let REALISTIC_DS = false;
+const MAT_DEF = {
+  bone: ['#e9dfc9', { rough: 0.55, clearcoat: 0.2 }], boneT: ['#e9dfc9', { rough: 0.5, clearcoat: 0.2, opacity: 0.36 }],
+  cartilage: ['#d6e2e6', { rough: 0.35 }], disc: ['#b9cbe0', { rough: 0.4 }], brain: ['#e6aeac', { rough: 0.5 }],
+  nerve: ['#f1d36b', { rough: 0.4, glow: 0.12 }], cochlea: ['#efe0c2', { rough: 0.4 }], tongue: ['#cf6f78', {}],
+  gland: ['#e6b78f', { rough: 0.5 }], larynx: ['#dfe6e8', { rough: 0.35 }], thyroid: ['#b8465f', {}],
+  airway: ['#e2c6c2', { rough: 0.4 }], lung: ['#ec9aa3', { rough: 0.6, opacity: 0.8 }], heart: ['#9e1f2b', {}],
+  coronary: ['#e0262f', { rough: 0.3 }], liver: ['#7a2a22', {}], gall: ['#5d8a3a', {}], stomach: ['#d79a7f', {}],
+  intestine: ['#e2a196', { rough: 0.5 }], spleen: ['#6b2a4f', {}], pancreas: ['#e3b768', {}], kidney: ['#8e2f2a', {}],
+  adrenal: ['#d9a441', {}], ureter: ['#e8dca0', {}], bladder: ['#d9a37c', {}], repro: ['#c77d8f', {}],
+  colon: ['#c98576', { rough: 0.55 }], artery: ['#c0182a', { rough: 0.32 }], vein: ['#2f4fbf', { rough: 0.32 }],
+  // realistic-model palette
+  muscle: ['#a8473b', { rough: 0.58, clearcoat: 0.35 }], tendon: ['#e3dccd', { rough: 0.45, clearcoat: 0.3 }],
+  ligament: ['#c9d3d6', { rough: 0.45, clearcoat: 0.4 }], teeth: ['#f3efe4', { rough: 0.25, clearcoat: 0.8 }],
+  organ: ['#c48a72', { rough: 0.5 }], lymph: ['#9db97c', { rough: 0.5 }], cord: ['#f2e3a6', { rough: 0.5 }],
+  eye: ['#f4f2ec', { rough: 0.12, clearcoat: 1 }], iris: ['#5b4632', { rough: 0.3, clearcoat: 1 }], ear: ['#e8d6b4', { rough: 0.45 }]
+};
+function organMat(key) {
+  const [hex, o] = MAT_DEF[key] || ['#cccccc', {}];
+  const c = new THREE.Color(hex);
+  const m = new THREE.MeshPhysicalMaterial({
+    color: c, roughness: o.rough ?? 0.42, metalness: 0, clearcoat: o.clearcoat ?? 0.65, clearcoatRoughness: 0.3,
+    sheen: 0.45, sheenRoughness: 0.5, sheenColor: c.clone().offsetHSL(0, -0.1, 0.25), envMapIntensity: 0.8,
+    emissive: o.glow ? c.clone().multiplyScalar(o.glow) : new THREE.Color(0)
+  });
+  m.userData.baseEmissive = m.emissive.clone();
+  if (o.opacity) { m.transparent = true; m.opacity = o.opacity; m.depthWrite = key !== 'boneT'; }
+  if (REALISTIC_DS) m.side = THREE.DoubleSide;
+  return m;
+}
+
+const skinParts = [], internals = [], alwaysOn = [], pickables = [];
+const regions = {};
+function addToRegion(id, mesh) {
+  const r = (regions[id] ??= { meshes: [], mats: [] });
+  r.meshes.push(mesh); if (!r.mats.includes(mesh.material)) r.mats.push(mesh.material);
+  mesh.userData.region = id; pickables.push(mesh);
+}
+function radialTex(stops) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const ctx = cv.getContext('2d'), gr = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  stops.forEach(([o, c]) => gr.addColorStop(o, c)); ctx.fillStyle = gr; ctx.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const glowTex = radialTex([[0,'rgba(255,255,255,1)'],[0.25,'rgba(255,255,255,.55)'],[0.6,'rgba(255,255,255,.12)'],[1,'rgba(255,255,255,0)']]);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(0.75, 64), new THREE.MeshBasicMaterial({ map: radialTex([[0,'rgba(111,211,255,.35)'],[0.7,'rgba(111,211,255,.05)'],[1,'rgba(111,211,255,0)']]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+floor.rotation.x = -Math.PI / 2; floor.position.y = -0.001; scene.add(floor);
+const contact = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.5), new THREE.MeshBasicMaterial({ map: radialTex([[0,'rgba(0,0,0,.75)'],[0.45,'rgba(0,0,0,.3)'],[1,'rgba(0,0,0,0)']]), transparent: true, depthWrite: false }));
+contact.rotation.x = -Math.PI / 2; contact.position.y = 0.0005; scene.add(contact);
+for (const [r, o] of [[0.5, 0.35], [0.62, 0.18], [0.74, 0.1]]) {
+  const ring = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.004, 96), new THREE.MeshBasicMaterial({ color: 0x6fd3ff, transparent: true, opacity: o, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.0; scene.add(ring);
+}
+
+function eyeTexture() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d');
+  g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, 256, 256);
+  const iris = g.createRadialGradient(128, 128, 10, 128, 128, 56);
+  iris.addColorStop(0, '#2a1a10'); iris.addColorStop(0.35, '#6b4a2b'); iris.addColorStop(0.8, '#4a6b7a'); iris.addColorStop(1, '#1d2a30');
+  g.fillStyle = iris; g.beginPath(); g.arc(128, 128, 56, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,.25)'; for (let i = 0; i < 90; i++) { const a = i / 90 * Math.PI * 2; g.beginPath(); g.moveTo(128 + Math.cos(a) * 22, 128 + Math.sin(a) * 22); g.lineTo(128 + Math.cos(a) * 54, 128 + Math.sin(a) * 54); g.stroke(); }
+  g.fillStyle = '#050505'; g.beginPath(); g.arc(128, 128, 20, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.arc(112, 110, 7, 0, Math.PI * 2); g.fill();
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+const sharedMats = {};
+function buildProceduralScene(data) {
+  for (const p of data.parts) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(p.pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(p.nor, 3));
+    g.setIndex(new THREE.BufferAttribute(p.idx, 1));
+    g.computeBoundingSphere();
+    if (p.layer === 'skin') {
+      const m = new THREE.Mesh(g, xrayMat); m.renderOrder = 10; scene.add(m); skinParts.push(m); continue;
+    }
+    const mat = p.region ? organMat(p.mat) : (sharedMats[p.mat] ??= organMat(p.mat));
+    const m = new THREE.Mesh(g, mat);
+    m.name = p.name;
+    if (mat.transparent) m.renderOrder = 5;
+    scene.add(m); internals.push(m);
+    if (p.region) addToRegion(p.region, m);
+  }
+  // eyes: textured eyeballs (visible in every view)
+  const etex = eyeTexture();
+  const eyeMat = new THREE.MeshPhysicalMaterial({ map: etex, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1 });
+  eyeMat.userData.baseEmissive = new THREE.Color(0);
+  for (const e of data.eyes) {
+    const g = new THREE.SphereGeometry(e.r, 40, 30);
+    g.rotateY(-Math.PI / 2); // put texture center (u=0.5) facing +z
+    const m = new THREE.Mesh(g, eyeMat); m.position.set(...e.c); m.rotation.y = Math.sign(e.c[0]) * 0.08;
+    scene.add(m); alwaysOn.push(m); addToRegion('eyes', m);
+  }
+  finalizeRegions({ skin: [0.29, 1.05, 0.03, 0.25], systemic: [0, 1.22, 0.12, 0.5], ...Object.fromEntries(Object.entries(data.anchors || {}).map(([k, v]) => [k, [...v, 0.15]])) },
+    { vessels: [0, 1.08, -0.04, 0.5], bones: [-0.11, 0.72, 0.0, 0.3], lungs: [-0.075, 1.34, 0.0, 0.3] });
+}
+
+function finalizeRegions(fixed, overrides = {}) {
+  scene.updateMatrixWorld(true);
+  for (const [id, v] of Object.entries(fixed)) if (!regions[id]) regions[id] = { meshes: [], mats: [], fixed: new THREE.Vector3(v[0], v[1], v[2]), size: v[3] };
+  const box = new THREE.Box3(), tmp = new THREE.Box3();
+  for (const [id, r] of Object.entries(regions)) {
+    if (r.fixed) r.anchor = r.fixed.clone();
+    else {
+      box.makeEmpty(); r.meshes.forEach(m => box.union(tmp.setFromObject(m)));
+      r.anchor = box.getCenter(new THREE.Vector3()); r.size = box.getSize(new THREE.Vector3()).length();
+    }
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending }));
+    sp.position.copy(r.anchor); sp.visible = false; sp.renderOrder = 20; scene.add(sp); r.sprite = sp;
+  }
+  for (const [id, v] of Object.entries(overrides)) { if (!regions[id]) continue; regions[id].anchor.set(v[0], v[1], v[2]); regions[id].sprite.position.set(v[0], v[1], v[2]); if (v[3]) regions[id].size = v[3]; }
+}
+
+function buildAnatomyAsync(sex) {
+  const src = document.getElementById('anatomy-src').textContent;
+  const bar = $('lbar'), msg = $('lmsg');
+  const steps = ['Sculpting skin', 'Building skeleton', 'Building organs', 'Routing vessels and nerves'];
+  const onProgress = m => { msg.textContent = m + '…'; bar.style.width = (20 + 80 * steps.indexOf(m) / steps.length) + '%'; };
+  return new Promise((resolve, reject) => {
+    let worker;
+    try {
+      const url = URL.createObjectURL(new Blob([src + `
+        self.onmessage = e => {
+          const out = buildAnatomy(e.data.sex, m => self.postMessage({ type: 'progress', msg: m }));
+          const tr = []; out.parts.forEach(p => tr.push(p.pos.buffer, p.nor.buffer, p.idx.buffer));
+          self.postMessage({ type: 'done', out }, tr);
+        };`], { type: 'text/javascript' }));
+      worker = new Worker(url);
+    } catch (err) { worker = null; }
+    const inline = () => {
+      msg.textContent = 'Building anatomy…';
+      setTimeout(() => { try { resolve(new Function(src + '; return buildAnatomy;')()(sex, onProgress)); } catch (e) { reject(e); } }, 30);
+    };
+    if (!worker) return inline();
+    worker.onmessage = e => { if (e.data.type === 'progress') onProgress(e.data.msg); else { resolve(e.data.out); worker.terminate(); } };
+    worker.onerror = ev => { ev.preventDefault?.(); worker.terminate(); inline(); };
+    worker.postMessage({ sex });
+  });
+}
+
+
+/* ===================================================================== REALISTIC MODEL
+   Z-Anatomy / BodyParts3D layers prepared by the Acu361 project (CC BY-SA 4.0).
+   Node names are Z-Anatomy English names with .l/.r suffixes; units mm; +x = body left,
+   +y up, +z anterior; soles at y = 0. Loaded at runtime, merged per region for speed.     */
+const MODEL_SOURCES = [
+  'https://elwyn921.github.io/Acu361/body/',                         // meshopt-compressed (~12 MB total)
+  'https://cdn.jsdelivr.net/gh/Elwyn921/Acu361@main/data/body/',        // same CDN as three.js; uncompressed (~42 MB + muscles)
+  'https://raw.githubusercontent.com/Elwyn921/Acu361/main/data/body/'   // uncompressed originals
+];
+const BASE_LAYERS = ['skin', 'bone', 'organ', 'vessel', 'ligament', 'nerve'];
+const HIDDEN = new Set(['Corpus cavernosum of penis', 'Corpus spongiosum of penis', 'Glans penis', 'Testis.l', 'Testis.r', 'Epididymis.l', 'Epididymis.r',
+  'Deep artery of penis.l', 'Deep artery of penis.r', 'Dorsal artery of penis.l', 'Dorsal artery of penis.r', 'Deep dorsal vein of penis', 'Superficial dorsal veins of penis',
+  'Urethra', 'Ductus deferens.l', 'Ductus deferens.r', 'External pudendal veins.l', 'External pudendal veins.r', 'Superficial external pudendal artery.l',
+  'Superficial external pudendal artery.r', 'Right testicular artery.r', 'Left testicular artery', 'Right testicular vein', 'Left testicular vein',
+  'Genital branch of genitofemoral nerve.l', 'Genital branch of genitofemoral nerve.r']);
+const HIDE_RE = /penis|scrot|testi(s|cular)|epididym|glans|prepuce|spermatic cord|pudendal/i;
+const layerMeshes = {};
+let realistic = false, modelBase = null, muscleLoading = null;
+let JOINTS = null, SPINE_Y = { ct: 1.445, tl: 1.075 };
+
+let _gltfLoader = null;
+function gltfLoader() { if (!_gltfLoader) { _gltfLoader = new GLTFLoader(); _gltfLoader.setMeshoptDecoder(MeshoptDecoder); } return _gltfLoader; }
+async function fetchBuf(url, onBytes) {
+  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 12000);
+  let res; try { res = await fetch(url, { mode: 'cors', signal: ac.signal }); } finally { clearTimeout(timer); }
+  if (!res.ok) throw new Error(res.status + ' ' + url);
+  const total = +res.headers.get('content-length') || 0;
+  if (!res.body || !res.body.getReader) { const b = await res.arrayBuffer(); onBytes?.(b.byteLength, b.byteLength); return b; }
+  const reader = res.body.getReader(), chunks = []; let got = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; onBytes?.(got, total); }
+  const out = new Uint8Array(got); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out.buffer;
+}
+async function loadLayerGLTF(layer, onBytes) {
+  const base = layer === 'garment' ? modelBase.replace('data/body/', 'site/display/') : modelBase;
+  const buf = await fetchBuf(base + layer + '.glb', onBytes);
+  return gltfLoader().parseAsync(buf, '');
+}
+const MM = new THREE.Matrix4().makeScale(0.001, 0.001, 0.001);
+function toWorldGeometry(g, mw) {
+  const p = g.attributes.position, n = g.attributes.normal, cnt = p.count;
+  const P = new Float32Array(cnt * 3), N = new Float32Array(cnt * 3);
+  for (let i = 0; i < cnt; i++) {
+    P[i * 3] = p.getX(i); P[i * 3 + 1] = p.getY(i); P[i * 3 + 2] = p.getZ(i);
+    if (n) { N[i * 3] = n.getX(i); N[i * 3 + 1] = n.getY(i); N[i * 3 + 2] = n.getZ(i); }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  let idx;
+  if (g.index) { idx = new Uint32Array(g.index.count); for (let i = 0; i < idx.length; i++) idx[i] = g.index.getX(i); }
+  else { idx = new Uint32Array(cnt); for (let i = 0; i < cnt; i++) idx[i] = i; }
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  out.applyMatrix4(new THREE.Matrix4().multiplyMatrices(MM, mw));
+  if (!n) out.computeVertexNormals();
+  return out;
+}
+function extractMeshes(gltf) {
+  const out = [], json = gltf.parser.json, assoc = gltf.parser.associations;
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse(o => {
+    if (!o.isMesh) return;
+    let name = o.name, group = o.userData?.group_en || '';
+    for (const cand of [o, o.parent]) {
+      const a = cand && assoc.get(cand);
+      if (a && a.nodes !== undefined && json.nodes?.[a.nodes]) {
+        const nd = json.nodes[a.nodes];
+        name = nd.name || name; group = group || nd.extras?.group_en || ''; break;
+      }
+    }
+    if (!group && o.parent?.userData?.group_en) group = o.parent.userData.group_en;
+    const geo = toWorldGeometry(o.geometry, o.matrixWorld);
+    geo.computeBoundingBox();
+    out.push({ name: String(name || '').trim(), group: String(group || ''), geo, c: geo.boundingBox.getCenter(new THREE.Vector3()) });
+    o.geometry.dispose();
+  });
+  return out;
+}
+
+/* ---------- structure classifier ---------- */
+const sideOf = c => (c.x >= 0 ? 'L' : 'R');
+const spineAt = y => y > SPINE_Y.ct ? 'spine_cervical' : y > SPINE_Y.tl ? 'spine_thoracic' : 'spine_lumbar';
+const ORGAN_RULES = [
+  [/thyroid cartilage|cricoid|arytenoid|epiglott|laryn|vocal|glott|pharyn|corniculate/, 'throat', 'larynx'],
+  [/thyroid|parathyroid/, 'thyroid', 'thyroid'],
+    [/liver|hepat|caudate lobe|quadrate lobe|falciform|porta/, 'liver', 'liver'],
+  [/gall|bile|biliary|cystic duct|choledoch/, 'liver', 'gall'],
+  [/esophag|oesophag/, 'stomach', 'stomach'],
+  [/stomach|gastr|pylor|cardia\b|cardiac part|fundus|duoden|rugae/, 'stomach', 'stomach'],
+  [/heart|atri(um|al)\b|atrium|ventric|myocard|endocard|epicard|pericard|cardiac|(mitral|tricuspid|aortic|pulmonary) valve|papillary|chordae|trabeculae carneae|interventricular|interatrial|auricle of|conus arteriosus|sinus venarum|coronary sinus/, 'heart', 'heart'],
+  [/pancrea/, 'pancreas', 'pancreas'],
+  [/spleen|splenic|lien/, 'vessels', 'spleen'],
+  [/suprarenal|adrenal/, 'kidneys', 'adrenal'],
+  [/kidney|renal|nephr|calyx|calic|calices/, 'kidneys', 'kidney'],
+  [/ureter|bladder|urethr|vesical|trigone|detrusor/, 'bladder', 'bladder'],
+  [/prostat|seminal|ejaculat|ductus deferens|bulbourethral|uter|ovar|vagin|cervix of uterus|fallopian|vulv|clitor|labium/, 'reproductive', 'repro'],
+  [/colon|cecum|caecum|ileocecal|rectum|rectal|anal |anal$|anus|appendix|sigmoid|haustra|taeni|colic flexure/, 'intestines', 'colon'],
+  [/intestin|jejun|ileum|ileal|mesenter|omentum|peritone|small bowel/, 'intestines', 'intestine'],
+  [/mammary|breast|nipple|areola/, 'breast', 'gland'],
+  [/tooth|teeth|incisor|canine|premolar|molar/, 'face', 'teeth'],
+  [/tongue|lingual/, 'face', 'tongue'],
+  [/gingiv|palat|tonsil|uvula|parotid|submandibular|sublingual|salivary|\blips?\b|oral|mouth|cheek|nasal|nose|sinus/, 'face', 'gland'],
+  [/trachea|bronch|carina/, 'lungs', 'airway'],
+  [/lung|pulmon|pleura|lingula|lobe/, 'lungs', 'lung'],
+  [/thymus/, null, 'gland'], [/lymph|tonsil/, null, 'lymph'], [/diaphragm/, null, 'muscle']
+];
+const NERVE_RULES = [
+  [/iris/, 'eyes', 'iris'],
+  [/eyeball|bulb of eye|sclera|cornea|lens|retina|choroid(?! plexus)|vitreous|ciliary body|optic disc/, 'eyes', 'eye'],
+  [/\beye|optic nerve|lacrimal|eyelid|palpebr|conjunctiv|orbit/, 'eyes', 'nerve'],
+  [/cochlea|vestibul|semicircular|tympan|ossicle|malleus|incus|stapes|\bear\b|auricle|acoustic|labyrinth|utricle|saccule|auditory|pinna|helix|tragus/, 'ears', 'ear'],
+  [/spinal cord|cauda equina|conus medullaris|filum terminale/, null, 'cord'],
+  [/brain|cerebr|cerebell|gyrus|gyri|sulcus|lobe|cortex|thalam|pons|medulla oblongata|midbrain|mesenceph|callos|hippocamp|amygdal|ventricle|pituitar|hypophys|pineal|fornix|caudate|putamen|pallid|insula|olfactory bulb|choroid plexus|tegment|tectum|collicul|vermis|floccul|claustrum|septum pellucidum|mammillary|chiasm|peduncle|dentate|nucle|commissure|lamina terminalis|aqueduct|operculum|cuneus|precuneus|uncus|lingual gyrus|striatum|capsule|corona radiata|tract/, 'brain', 'brain']
+];
+const BONE_RULES = [
+  [/incisor|canine|premolar|molar|tooth|teeth/, 'face', 'teeth'],
+  [/mandible|maxilla|zygomatic/, 'face', 'boneT'],
+  [/frontal bone|parietal|occipital bone|temporal bone|sphenoid|ethmoid|vomer|lacrimal bone|nasal bone|nasal concha|palatine bone|skull|cranial|auditory ossicle/, null, 'boneT'],
+  [/hyoid/, 'throat', 'bone'],
+  [/vertebra c|atlas|axis \(c2\)|^axis|cervical/, 'spine_cervical', 'bone'],
+  [/vertebra t|thoracic vertebra/, 'spine_thoracic', 'bone'],
+  [/vertebra l|lumbar|sacrum|sacral|coccyx|coccyg/, 'spine_lumbar', 'bone'],
+  [/rib\b|ribs|sternum|xiphoid|manubrium|costal/, null, 'bone'],
+  [/clavicle|scapula/, 'shoulder*', 'bone'],
+  [/hip bone|ilium|ischium|pubis|pubic|acetabul|pelvi/, 'hip*', 'bone'],
+  [/patella/, 'knee*', 'bone'],
+  [/talus|calcane|navicular|cuboid|cuneiform|metatars|of foot|toe/, 'ankle*', 'bone'],
+  [/scaphoid|lunate|triquetr|pisiform|trapezium|trapezoid|capitate|hamate|metacarp|of hand|thumb|finger/, 'wrist*', 'bone'],
+  [/humerus|radius|ulna|femur|tibia|fibula/, 'bones', 'bone']
+];
+const LIG_RULES = [
+  [/temporomandibular|articular disc of|tmj/, 'face', 'ligament'],
+  [/thyroid cartilage|cricoid|arytenoid|epiglott|laryn|tracheal|corniculate|cuneiform cartilage/, 'throat', 'ligament'],
+  [/costal cartilage|sternocostal|costochondral|costovertebral|costotransverse|xiphisternal|manubriosternal/, null, 'ligament'],
+  [/intervertebral|disc|anulus|annulus|nucleus pulposus|longitudinal ligament|ligamentum flavum|flava|interspinous|supraspinous|intertransverse|nuchal|zygapophys|facet|atlanto|sacroiliac|sacrospinous|sacrotuberous|iliolumbar/, 'spine?', 'ligament'],
+  [/glenoid|glenohumeral|coracoacromial|acromioclavicular|coracoclavicular|coracohumeral|sternoclavicular|shoulder|transverse humeral/, 'shoulder*', 'ligament'],
+  [/menisc|cruciate|patell|knee|popliteal|tibial collateral|fibular collateral|infrapatellar|meniscofemoral/, 'knee*', 'ligament'],
+  [/elbow|annular ligament|humeroulnar|humeroradial|ulnar collateral ligament of elbow|radial collateral ligament of elbow|olecranon/, 'elbow*', 'ligament'],
+  [/hip joint|acetabul|iliofemoral|ischiofemoral|pubofemoral|ligament of head of femur|transverse acetabular|zona orbicularis/, 'hip*', 'ligament'],
+  [/wrist|carp|radiocarpal|ulnocarpal|metacarp|of hand|palmar|thumb|finger|triangular fibrocartilage/, 'wrist*', 'ligament'],
+  [/ankle|talo|calcane|tars|metatars|plantar|deltoid ligament|of foot|tibiofibular|toe/, 'ankle*', 'ligament']
+];
+function matchRules(rules, name, group) {
+  const n = name.toLowerCase(), g = group.toLowerCase();
+  for (const r of rules) if (r[0].test(n)) return r;
+  for (const r of rules) if (g && r[0].test(g)) return r;
+  return null;
+}
+function nearestJoint(c, maxDist = 0.075) {
+  if (!JOINTS) return null;
+  let best = null, bd = maxDist;
+  for (const [id, p] of Object.entries(JOINTS)) { const d = p.distanceTo(c); if (d < bd) { bd = d; best = id; } }
+  return best;
+}
+function resolveRegion(r, c) {
+  if (!r) return null;
+  if (r.endsWith('*')) return r.slice(0, -1) + sideOf(c);
+  if (r === 'spine?') return spineAt(c.y);
+  return r;
+}
+function classify(layer, m) {
+  const { name, group, c } = m;
+  if (layer === 'vessel') {
+    const t = (name + ' ' + group).toLowerCase();
+    const mat = /lymph|thoracic duct|cisterna chyli/.test(t) ? 'lymph' : /vein|vena|venous|venae|sinus/.test(t) ? 'vein' : 'artery';
+    return { region: /coronary|cardiac vein|great cardiac|small cardiac|middle cardiac/.test(t) ? 'heart' : 'vessels', mat };
+  }
+  if (layer === 'muscle') {
+    const t = name.toLowerCase();
+    return { region: null, mat: /tendon|aponeuros|fascia|retinacul|sheath|linea alba|tract|septum|ligament|galea/.test(t) ? 'tendon' : 'muscle' };
+  }
+  if (layer === 'organ') { const r = matchRules(ORGAN_RULES, name, group); return r ? { region: resolveRegion(r[1], c), mat: r[2] } : { region: null, mat: 'organ' }; }
+  if (layer === 'nerve') { const r = matchRules(NERVE_RULES, name, group); return r ? { region: r[1], mat: r[2] } : { region: null, mat: 'nerve' }; }
+  if (layer === 'bone') {
+    const r = matchRules(BONE_RULES, name, group);
+    if (r) return { region: resolveRegion(r[1], c), mat: r[2] };
+    const j = /phalan|sesamoid/.test(name.toLowerCase()) ? (c.y < 0.3 ? 'ankle' + sideOf(c) : 'wrist' + sideOf(c)) : null;
+    return { region: j, mat: 'bone' };
+  }
+  if (layer === 'ligament') {
+    const r = matchRules(LIG_RULES, name, group);
+    if (r) return { region: resolveRegion(r[1], c), mat: r[2] };
+    const j = nearestJoint(c);
+    if (j) return { region: j, mat: 'ligament' };
+    if (Math.abs(c.x) < 0.05 && c.z < 0.0 && c.y > 0.9) return { region: spineAt(c.y), mat: 'ligament' };
+    return { region: null, mat: 'ligament' };
+  }
+  return { region: null, mat: 'organ' };
+}
+
+function endPoint(geo, top) {
+  const p = geo.attributes.position; let ext = top ? -Infinity : Infinity;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i); ext = top ? Math.max(ext, y) : Math.min(ext, y); }
+  const v = new THREE.Vector3(); let n = 0;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (top ? y > ext - 0.03 : y < ext + 0.03) { v.x += p.getX(i); v.y += y; v.z += p.getZ(i); n++; } }
+  return n ? v.divideScalar(n) : null;
+}
+function computeLandmarks(boneMeshes) {
+  const by = {};
+  for (const m of boneMeshes) by[m.name.toLowerCase()] = m;
+  const J = {};
+  for (const [s, S] of [['l', 'L'], ['r', 'R']]) {
+    const hum = by['humerus.' + s], rad = by['radius.' + s], fem = by['femur.' + s], tib = by['tibia.' + s], tal = by['talus.' + s], pat = by['patella.' + s];
+    if (hum) { J['shoulder' + S] = endPoint(hum.geo, true); J['elbow' + S] = endPoint(hum.geo, false); }
+    if (rad) J['wrist' + S] = endPoint(rad.geo, false);
+    if (fem) { const t = endPoint(fem.geo, true); if (t) { t.x *= 0.85; J['hip' + S] = t; } }
+    if (pat) J['knee' + S] = pat.c.clone().add(new THREE.Vector3(0, 0, -0.03));
+    else if (fem) J['knee' + S] = endPoint(fem.geo, false);
+    if (tal) J['ankle' + S] = tal.c.clone(); else if (tib) J['ankle' + S] = endPoint(tib.geo, false);
+  }
+  for (const k of Object.keys(J)) if (!J[k]) delete J[k];
+  // spine boundaries from vertebra names
+  const cy = n => by[n]?.c.y;
+  const c7 = cy('vertebra c7'), t1 = cy('vertebra t1'), t12 = cy('vertebra t12'), l1 = cy('vertebra l1');
+  if (c7 && t1) SPINE_Y.ct = (c7 + t1) / 2;
+  if (t12 && l1) SPINE_Y.tl = (t12 + l1) / 2;
+  return Object.keys(J).length ? J : null;
+}
+
+const realMats = {};
+function matFor(key, region) {
+  if (region) return organMat(key);
+  return realMats[key] ??= organMat(key);
+}
+function addLayerMeshes(layer, meshes) {
+  const groups = new Map();
+  for (const m of meshes) {
+    if (HIDDEN.has(m.name) || HIDE_RE.test(m.name)) { m.geo.dispose(); continue; }
+    const { region, mat } = classify(layer, m);
+    const k = (region || '-') + '|' + mat;
+    if (!groups.has(k)) groups.set(k, { region, mat, geos: [] });
+    groups.get(k).geos.push(m.geo);
+  }
+  const list = (layerMeshes[layer] ??= []);
+  for (const g of groups.values()) {
+    const geo = g.geos.length === 1 ? g.geos[0] : mergeGeometries(g.geos, false);
+    if (!geo) continue;
+    g.geos.forEach(x => x !== geo && x.dispose());
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, matFor(g.mat, g.region));
+    mesh.userData.layer = layer; mesh.userData.kind = g.mat;
+    if (mesh.material.transparent) mesh.renderOrder = 5;
+    scene.add(mesh); list.push(mesh);
+    if (g.region && REGION_NAMES[g.region]) addToRegion(g.region, mesh);
+  }
+}
+function addSkin(meshes) {
+  const geos = meshes.map(m => m.geo);
+  let geo = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+  // remove skin triangles in the groin box; a garment covers it (same approach as Acu361)
+  const p = geo.attributes.position, idx = geo.index.array, keep = [];
+  const inside = i => { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); return x > -0.035 && x < 0.035 && y > 0.72 && y < 0.84 && z > -0.003 && z < 0.115; };
+  for (let t = 0; t < idx.length; t += 3) if (!(inside(idx[t]) && inside(idx[t + 1]) && inside(idx[t + 2]))) keep.push(idx[t], idx[t + 1], idx[t + 2]);
+  geo.setIndex(keep);
+  geo.computeBoundingSphere();
+  const m = new THREE.Mesh(geo, xrayMat); m.renderOrder = 10; m.userData.layer = 'skin';
+  scene.add(m); (layerMeshes.skin ??= []).push(m); skinParts.push(m);
+}
+
+async function loadRealistic(onProgress) {
+  REALISTIC_DS = true;
+  const sizes = { skin: 0.23, bone: 2.45, organ: 1.31, vessel: 1.28, ligament: 0.78, nerve: 2.21, garment: 0.24 };
+  const totalMB = Object.values(sizes).reduce((a, b) => a + b, 0);
+  let doneMB = 0;
+  const prog = (layer) => (got, total) => onProgress(`Loading ${layer}`, (doneMB + Math.min(sizes[layer] || 1, got / 1e6)) / totalMB);
+  // find a reachable source using the small skin layer
+  let skinGltf = null, lastErr = null;
+  for (const base of MODEL_SOURCES) {
+    try { modelBase = base; skinGltf = await loadLayerGLTF('skin', prog('skin')); break; } catch (e) { lastErr = e; }
+  }
+  if (!skinGltf) throw lastErr || new Error('model unavailable');
+  realistic = true;
+  addSkin(extractMeshes(skinGltf)); doneMB += sizes.skin;
+  setMode(mode);
+  loadLayerGLTF('garment', prog('garment')).then(g => {
+    const ms = extractMeshes(g); const geo = ms.length === 1 ? ms[0].geo : mergeGeometries(ms.map(m => m.geo), false);
+    const m = new THREE.Mesh(geo, garmentMat); m.userData.layer = 'garment'; scene.add(m); (layerMeshes.garment ??= []).push(m); setMode(mode);
+  }).catch(() => {});
+  for (const layer of BASE_LAYERS.slice(1)) {
+    try {
+      const g = await loadLayerGLTF(layer, prog(layer));
+      const meshes = extractMeshes(g);
+      if (layer === 'bone') JOINTS = computeLandmarks(meshes);
+      addLayerMeshes(layer, meshes);
+    } catch (e) { console.warn('layer failed', layer, e); }
+    doneMB += sizes[layer]; setMode(mode);
+    await new Promise(r => setTimeout(r, 0));
+  }
+  // anchors: computed from region meshes; fixed fallbacks for regions with no meshes
+  const J = JOINTS || {};
+  const fb = (id, v) => J[id] ? [J[id].x, J[id].y, J[id].z, 0.12] : v;
+  finalizeRegions({
+    skin: [0.27, 0.98, 0.04, 0.25], systemic: [0, 1.14, 0.13, 0.5], breast: [0, 1.27, 0.1, 0.18],
+    brain: [0, 1.62, -0.01, 0.15], eyes: [0, 1.6, 0.075, 0.07], ears: [0, 1.585, 0, 0.15], face: [0, 1.54, 0.07, 0.1],
+    throat: [0, 1.5, 0.035, 0.06], thyroid: [0, 1.45, 0.035, 0.05], heart: [0.02, 1.24, 0.05, 0.12], lungs: [0, 1.27, 0.0, 0.3],
+    liver: [-0.06, 1.12, 0.04, 0.2], stomach: [0.06, 1.1, 0.05, 0.12], pancreas: [0.01, 1.06, 0.0, 0.12], kidneys: [0, 1.04, -0.05, 0.16],
+    intestines: [0, 0.97, 0.05, 0.22], bladder: [0, 0.86, 0.05, 0.07], reproductive: [0, 0.84, 0.03, 0.06],
+    vessels: [0, 1.02, -0.03, 0.5], bones: [-0.1, 0.65, 0.0, 0.3],
+    spine_cervical: [0, 1.47, -0.04, 0.08], spine_thoracic: [0, 1.28, -0.07, 0.25], spine_lumbar: [0, 1.0, -0.05, 0.15],
+    shoulderL: fb('shoulderL', [0.17, 1.38, -0.01, 0.12]), shoulderR: fb('shoulderR', [-0.17, 1.38, -0.01, 0.12]),
+    elbowL: fb('elbowL', [0.21, 1.08, -0.03, 0.08]), elbowR: fb('elbowR', [-0.21, 1.08, -0.03, 0.08]),
+    wristL: fb('wristL', [0.25, 0.83, 0.01, 0.1]), wristR: fb('wristR', [-0.25, 0.83, 0.01, 0.1]),
+    hipL: fb('hipL', [0.09, 0.89, 0.0, 0.12]), hipR: fb('hipR', [-0.09, 0.89, 0.0, 0.12]),
+    kneeL: fb('kneeL', [0.1, 0.48, 0.0, 0.08]), kneeR: fb('kneeR', [-0.1, 0.48, 0.0, 0.08]),
+    ankleL: fb('ankleL', [0.1, 0.07, 0.02, 0.12]), ankleR: fb('ankleR', [-0.1, 0.07, 0.02, 0.12])
+  }, { vessels: [0, 1.02, -0.03, 0.5], bones: [-0.1, 0.65, 0.0, 0.3], lungs: [-0.08, 1.29, 0.01, 0.3],
+    ...Object.fromEntries(Object.entries(J).map(([k, v]) => [k, [v.x, v.y, v.z, 0.12]])) });
+}
+async function ensureMuscles(onProgress) {
+  if (!realistic || layerMeshes.muscle) return;
+  muscleLoading ??= (async () => {
+    const g = await loadLayerGLTF('muscle', (got, total) => onProgress('Loading muscles', total ? got / total : 0.5));
+    addLayerMeshes('muscle', extractMeshes(g));
+  })();
+  return muscleLoading;
+}
+// which layers each view shows on the realistic model
+const VIEW_LAYERS = {
+  xray:   { skin: 'xray', garment: 'xray', bone: 1, ligament: 1, organ: 1, vessel: 1, nerve: 'cns', muscle: 0 },
+  skin:   { skin: 'solid', garment: 'solid', bone: 0, ligament: 0, organ: 0, vessel: 0, nerve: 'eyes', muscle: 0 },
+  muscles:{ skin: 0, garment: 'solid', bone: 1, ligament: 1, organ: 0, vessel: 0, nerve: 'eyes', muscle: 1 },
+  organs: { skin: 0, garment: 0, bone: 1, ligament: 1, organ: 1, vessel: 1, nerve: 1, muscle: 0 }
+};
+function setRealisticMode(m) {
+  const v = VIEW_LAYERS[m] || VIEW_LAYERS.xray;
+  for (const [layer, list] of Object.entries(layerMeshes)) {
+    const rule = v[layer];
+    for (const mesh of list) {
+      if (layer === 'skin' || layer === 'garment') {
+        mesh.visible = !!rule;
+        if (rule) { mesh.material = rule === 'xray' ? xrayMat : (layer === 'skin' ? skinMat : garmentMat); mesh.renderOrder = rule === 'xray' ? 10 : 0; }
+      } else if (layer === 'nerve') {
+        const k = mesh.userData.kind, r = mesh.userData.region;
+        mesh.visible = rule === 1 || (rule === 'cns' && (r || k === 'cord')) || (rule === 'eyes' && r === 'eyes');
+      } else mesh.visible = !!rule;
+    }
+  }
+}
+
+/* ===================================================================== STATE + UI */
+const $ = id => document.getElementById(id);
+const sevColor = s => SEV[s].color;
+let state = { name: PATIENT.name, age: PATIENT.age, sex: PATIENT.sex, items: [] };
+let uidSeq = 1, selected = null, mode = 'xray', showLabels = true;
+
+function makeItem(code, severity, side = 'auto', note = '') {
+  const res = resolveCode(code, side);
+  if (!res) return null;
+  return { uid: uidSeq++, code: res.code, side, note, severity: res.type === 'CPT' ? 'procedure' : (SEV[severity] && severity !== 'procedure' ? severity : 'moderate'), res };
+}
+function loadItems(list) { state.items = list.map(i => makeItem(i.code, i.severity, i.side, i.note)).filter(Boolean); }
+function refreshResolutions() { state.items.forEach(it => it.res = resolveCode(it.code, it.side) || it.res); }
+
+// Hash input: #codes=E11.65:moderate,I10,27447
+(() => {
+  const m = location.hash.match(/codes=([^&]+)/);
+  if (m) {
+    loadItems(decodeURIComponent(m[1]).split(/[,;]/).map(t => { const [code, severity, side] = t.split(':'); return { code, severity, side }; }));
+    const nm = location.hash.match(/name=([^&]+)/); if (nm) state.name = decodeURIComponent(nm[1]);
+    const sx = location.hash.match(/sex=([MF])/i); if (sx) state.sex = sx[1].toUpperCase();
+  } else loadItems(PATIENT.items);
+})();
+
+function regionStatus() {
+  const out = {};
+  for (const it of state.items) for (const r of it.res.regions) {
+    const cur = out[r];
+    if (!cur) out[r] = { severity: it.severity, list: [it] };
+    else { cur.list.push(it); if (RANK.indexOf(it.severity) > RANK.indexOf(cur.severity)) cur.severity = it.severity; }
+  }
+  return out;
+}
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
+function render() {
+  $('pName').textContent = state.name;
+  const dx = state.items.filter(i => i.res.type !== 'CPT').length, px = state.items.length - dx;
+  $('pMeta').textContent = `Age ${state.age}${state.sex ? ' · ' + state.sex : ''} · ${dx} diagnosis code${dx === 1 ? '' : 's'} · ${px} procedure code${px === 1 ? '' : 's'}`;
+  const counts = Object.fromEntries(RANK.map(s => [s, 0])); state.items.forEach(c => counts[c.severity]++);
+  $('chips').innerHTML = RANK.slice().reverse().filter(s => counts[s]).map(s =>
+    `<span class="chip" style="border-color:${sevColor(s)}55"><b style="color:${sevColor(s)}">${counts[s]}</b> ${SEV[s].label.toLowerCase()}</span>`).join('');
+
+  const sorted = state.items.slice().sort((a, b) => RANK.indexOf(b.severity) - RANK.indexOf(a.severity));
+  $('list').innerHTML = sorted.length ? sorted.map(it => {
+    const r = it.res, col = sevColor(it.severity);
+    return `<div class="cond ${selected === it.uid ? 'sel' : ''}" data-uid="${it.uid}">
+      <span class="dot" style="background:${col};color:${col}"></span>
+      <div class="mid"><div class="nm"><span class="cd">${r.code}</span>${esc(titleOf(r))}</div>
+        <div class="sub">${r.type} · ${r.regions.map(x => REGION_NAMES[x]).join(', ')}</div>
+        ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
+        <div class="ab">${esc(r.group)}${it.side !== 'auto' ? ' · side set manually' : ''}</div></div>
+      <button class="pill" data-sev="${it.uid}" style="color:${col};border-color:${col}66">${SEV[it.severity].label}</button>
+      <button class="x" data-del="${it.uid}" title="Remove">×</button></div>`;
+  }).join('') : '<div class="empty">No codes yet. Add ICD-10 or CPT codes below.</div>';
+
+  const status = regionStatus();
+  for (const [id, r] of Object.entries(regions)) {
+    if (!r.sprite) continue;
+    const st = status[id];
+    r.active = st ? st.severity : null;
+    r.sprite.visible = !!st;
+    if (st) r.sprite.material.color.set(sevColor(st.severity));
+    r.mats.forEach(m => m.emissive.copy(st ? new THREE.Color(sevColor(st.severity)) : m.userData.baseEmissive));
+  }
+  buildLabels();
+}
+
+$('list').addEventListener('click', e => {
+  const sev = e.target.closest('[data-sev]'), del = e.target.closest('[data-del]'), row = e.target.closest('.cond');
+  if (sev) {
+    const it = state.items.find(c => c.uid === +sev.dataset.sev);
+    if (it.severity !== 'procedure') { it.severity = SEV_CYCLE[(SEV_CYCLE.indexOf(it.severity) + 1) % SEV_CYCLE.length]; render(); }
+    return;
+  }
+  if (del) { state.items = state.items.filter(c => c.uid !== +del.dataset.del); if (selected === +del.dataset.del) selected = null; render(); return; }
+  if (row) selectItem(+row.dataset.uid);
+});
+$('clearAll').onclick = () => { state.items = []; selected = null; render(); resetView(); };
+
+// Code entry: paste many codes, or search by words
+const codeIn = $('codeIn'), preview = $('preview'), sugg = $('sugg');
+const tokenize = txt => txt.split(/[\s,;|]+/).map(normCode).filter(t => t && codeType(t));
+function updatePreview() {
+  const txt = codeIn.value.trim();
+  sugg.style.display = 'none';
+  if (!txt) { preview.className = 'preview'; preview.textContent = 'Paste one code or a whole list (comma, space or line separated).'; return; }
+  const toks = tokenize(txt);
+  if (toks.length) {
+    const rs = toks.map(t => resolveCode(t, $('addSide').value)).filter(Boolean);
+    preview.className = 'preview';
+    preview.innerHTML = rs.length === 1
+      ? `<b>${rs[0].code}</b> · ${rs[0].type} · ${esc(titleOf(rs[0]))}<br>→ ${rs[0].regions.map(x => REGION_NAMES[x]).join(', ')}`
+      : `<b>${rs.length} codes</b> recognized (${rs.filter(r => r.type === 'CPT').length} CPT)${toks.length > rs.length ? ` · ${toks.length - rs.length} not recognized` : ''}`;
+    return;
+  }
+  if (txt.length >= 3) {
+    const words = txt.toLowerCase().split(/\s+/).filter(Boolean), hits = [];
+    for (const [k, d] of Object.entries(DESC)) {
+      const dl = d.toLowerCase();
+      if (words.every(w => dl.includes(w))) { hits.push([k, d]); if (hits.length >= 30) break; }
+    }
+    if (hits.length) {
+      sugg.innerHTML = hits.map(([k, d]) => `<div data-k="${k}"><code>${codeType(k) === 'ICD' ? fmtICD(k) : k}</code>${esc(d)}</div>`).join('');
+      sugg.style.display = 'block';
+      preview.className = 'preview'; preview.textContent = `${hits.length}${hits.length === 30 ? '+' : ''} matches — tap one`;
+    } else { preview.className = 'preview err'; preview.textContent = loadedCount ? 'No matching code or description.' : 'No match in the built-in list. Load the CMS ICD-10-CM file to search every code.'; }
+  }
+}
+let deb; codeIn.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(updatePreview, 120); });
+$('addSide').addEventListener('change', updatePreview);
+sugg.addEventListener('click', e => { const d = e.target.closest('[data-k]'); if (!d) return; codeIn.value = codeType(d.dataset.k) === 'ICD' ? fmtICD(d.dataset.k) : d.dataset.k; updatePreview(); });
+codeIn.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addCodes(); } });
+$('addBtn').onclick = addCodes;
+function addCodes() {
+  clearTimeout(deb);
+  const toks = tokenize(codeIn.value);
+  if (!toks.length) { preview.className = 'preview err'; preview.textContent = 'Enter a valid ICD-10-CM or CPT code.'; return; }
+  const sev = $('addSev').value, side = $('addSide').value, note = $('addNote').value.trim();
+  let added = [], dup = 0;
+  for (const t of toks) {
+    const it = makeItem(t, sev, side, note);
+    if (!it) continue;
+    if (state.items.some(x => x.res.key === it.res.key && x.side === it.side)) { dup++; continue; }
+    state.items.push(it); added.push(it);
+  }
+  codeIn.value = ''; $('addNote').value = '';
+  preview.className = 'preview';
+  preview.textContent = `Added ${added.length} code${added.length === 1 ? '' : 's'}${dup ? ` · ${dup} already listed` : ''}.`;
+  if (added.length === 1) { selected = added[0].uid; render(); focusItem(added[0]); } else render();
+}
+
+// Description file loader: CMS ICD-10-CM codes/order files, or CSV/TSV "code,description"
+$('loadBtn').onclick = () => $('fileIn').click();
+$('fileIn').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const txt = await f.text(); let n = 0;
+  for (const line of txt.split(/\r?\n/)) {
+    let m = line.match(/^\d{5} ([A-Z0-9]{3,7})\s+[01] .{60} (.+)$/);            // CMS order file
+    if (!m) m = line.match(/^\s*"?([A-Za-z0-9.]{3,8})"?\s*(?:,|\t|\s{1,})\s*"?(.+?)"?\s*$/); // code<sep>description
+    if (!m) continue;
+    const k = normCode(m[1]);
+    if (!codeType(k)) continue;
+    DESC[k] = m[2].trim(); n++;
+  }
+  loadedCount += n;
+  refreshResolutions(); render();
+  $('descInfo').textContent = `Loaded ${n.toLocaleString()} descriptions from ${f.name}. Search by name is now available for all of them.`;
+  e.target.value = '';
+};
+$('descInfo').innerHTML = `${Object.keys(DESC).length} common ICD-10-CM titles built in. Any valid ICD-10-CM or CPT code still maps to the body without a title. For full titles, load the CMS ICD-10-CM code file, or a CSV of your licensed CPT descriptors.`;
+
+$('expBtn').onclick = async () => {
+  const data = JSON.stringify({ name: state.name, age: state.age, sex: state.sex,
+    items: state.items.map(it => ({ code: it.code, type: it.res.type, severity: it.severity, side: it.side, note: it.note, title: titleOf(it.res), regions: it.res.regions })) }, null, 2);
+  try { await navigator.clipboard.writeText(data); flash($('expBtn'), 'Copied'); }
+  catch { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' })); a.download = 'body-health-map.json'; a.click(); }
+};
+function flash(el, txt) { const o = el.textContent; el.textContent = txt; setTimeout(() => el.textContent = o, 1200); }
+$('pName').addEventListener('input', e => state.name = e.target.textContent);
+
+function selectItem(uid) {
+  selected = selected === uid ? null : uid; render();
+  const it = state.items.find(c => c.uid === uid);
+  if (selected && it) focusItem(it); else resetView();
+}
+function focusItem(it) {
+  const rs = it.res.regions.map(r => regions[r]).filter(r => r && r.anchor);
+  if (!rs.length) return;
+  const center = rs.reduce((v, r) => v.add(r.anchor), new THREE.Vector3()).divideScalar(rs.length);
+  const spread = Math.max(...rs.map(r => r.anchor.distanceTo(center) + (r.size || 0.2) * 0.5));
+  flyTo(center, THREE.MathUtils.clamp(0.75 + spread * 2.2, 0.75, 2.8));
+}
+
+document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = async () => {
+  document.querySelectorAll('#modeSeg button').forEach(x => x.classList.toggle('on', x === b));
+  if (b.dataset.m === 'muscles' && realistic && !layerMeshes.muscle) {
+    const pill = document.createElement('div'); pill.id = 'loading';
+    pill.innerHTML = '<div class="lbox"><div id="lmsg">Loading muscles…</div><div class="ltrack"><div id="lbar"></div></div></div>';
+    stage.appendChild(pill);
+    try { await ensureMuscles((msg, f) => { $('lmsg').textContent = msg + '…'; $('lbar').style.width = Math.round(8 + 92 * f) + '%'; }); }
+    catch (e) { console.warn(e); }
+    pill.remove();
+  }
+  setMode(b.dataset.m);
+});
+function setMode(m) {
+  mode = m;
+  if (realistic) { setRealisticMode(m); return; }
+  const mm = m === 'muscles' ? 'organs' : m;
+  skinParts.forEach(p => { p.visible = mm !== 'organs'; p.material = mm === 'skin' ? skinMat : xrayMat; p.renderOrder = mm === 'skin' ? 0 : 10; });
+  internals.forEach(p => p.visible = mm !== 'skin');
+  alwaysOn.forEach(p => p.visible = true);
+}
+$('bLabels').onclick = e => { showLabels = !showLabels; e.currentTarget.classList.toggle('on', showLabels); buildLabels(); };
+$('bRotate').onclick = e => { controls.autoRotate = !controls.autoRotate; e.currentTarget.classList.toggle('on', controls.autoRotate); };
+$('bReset').onclick = () => { selected = null; render(); resetView(); };
+
+let fly = null;
+function flyTo(target, dist) {
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  fly = { t0: performance.now(), dur: 750, fT: controls.target.clone(), tT: target.clone(), fP: camera.position.clone(), tP: target.clone().add(dir.multiplyScalar(dist)) };
+}
+function resetView() { fly = { t0: performance.now(), dur: 750, fT: controls.target.clone(), tT: HOME.target.clone(), fP: camera.position.clone(), tP: HOME.pos.clone() }; }
+
+// Labels
+const overlay = $('overlay'), svg = $('lines');
+let labelEls = [];
+function buildLabels() {
+  labelEls.forEach(l => l.el.remove()); labelEls = [];
+  if (!showLabels) { svg.innerHTML = ''; return; }
+  for (const it of state.items) {
+    const el = document.createElement('div'); el.className = 'lbl';
+    el.innerHTML = `<i style="background:${sevColor(it.severity)}"></i><code>${it.res.code}</code><b>${esc(titleOf(it.res))}</b><small>${SEV[it.severity].label}${it.note ? ' · ' + esc(it.note) : ''}</small>`;
+    el.title = `${it.res.code} — ${titleOf(it.res)}`;
+    el.style.opacity = selected && selected !== it.uid ? 0.35 : 1;
+    el.onclick = () => selectItem(it.uid);
+    overlay.appendChild(el);
+    const rg = regions[it.res.regions[0]]; if (!rg || !rg.anchor) { el.remove(); continue; }
+    labelEls.push({ el, it, anchor: rg.anchor });
+  }
+}
+const v3 = new THREE.Vector3();
+function project(p, w, h) { v3.copy(p).project(camera); return { x: (v3.x * 0.5 + 0.5) * w, y: (-v3.y * 0.5 + 0.5) * h }; }
+function layoutLabels(w, h) {
+  if (!showLabels || !labelEls.length) { svg.innerHTML = ''; return; }
+  const center = project(controls.target, w, h);
+  const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+  const half = Math.abs(project(controls.target.clone().add(right.multiplyScalar(0.27)), w, h).x - center.x);
+  const narrow = w < 520, pad = 8;
+  const sides = { L: [], R: [] };
+  for (const l of labelEls) { l.p = project(l.anchor, w, h); (l.p.x < center.x ? sides.L : sides.R).push(l); }
+  while (Math.abs(sides.L.length - sides.R.length) > 1) {
+    const [from, to] = sides.L.length > sides.R.length ? [sides.L, sides.R] : [sides.R, sides.L];
+    from.sort((a, b) => Math.abs(a.p.x - center.x) - Math.abs(b.p.x - center.x)); to.push(from.shift());
+  }
+  let paths = '';
+  for (const [side, arr] of Object.entries(sides)) {
+    const gap = Math.max(narrow ? 20 : 26, Math.min(narrow ? 30 : 42, (h - 48) / Math.max(1, arr.length)));
+    arr.sort((a, b) => a.p.y - b.p.y);
+    let y = -Infinity;
+    arr.forEach(l => { l.y = Math.max(l.p.y, y + gap, 24); y = l.y; });
+    const over = y - (h - 24); if (over > 0) arr.forEach(l => l.y -= over);
+    for (let i = 1; i < arr.length; i++) arr[i].y = Math.max(arr[i].y, arr[i - 1].y + gap);
+    const colX = side === 'L' ? Math.max(pad + 60, center.x - half - 18) : Math.min(w - pad - 60, center.x + half + 18);
+    arr.forEach(l => {
+      const el = l.el; el.style.top = l.y + 'px';
+      if (side === 'L') { el.style.left = ''; el.style.right = (w - colX) + 'px'; el.style.maxWidth = Math.max(80, colX - pad) + 'px'; }
+      else { el.style.right = ''; el.style.left = colX + 'px'; el.style.maxWidth = Math.max(80, w - colX - pad) + 'px'; }
+      const col = sevColor(l.it.severity), op = selected && selected !== l.it.uid ? 0.25 : 0.85;
+      const kx = colX + (side === 'L' ? 6 : -6);
+      paths += `<path d="M${l.p.x},${l.p.y} L${kx},${l.y} L${colX},${l.y}" fill="none" stroke="${col}" stroke-opacity="${op}" stroke-width="1.2"/><circle cx="${l.p.x}" cy="${l.p.y}" r="3" fill="${col}" fill-opacity="${op}"/>`;
+    });
+  }
+  svg.innerHTML = paths;
+}
+
+// Picking
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), tip = $('tip');
+let down = null;
+canvas.addEventListener('pointerdown', e => down = { x: e.clientX, y: e.clientY });
+canvas.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = mode === 'skin' ? null : ray.intersectObjects(pickables.filter(m => m.visible), false)[0];
+  if (!hit) { tip.style.display = 'none'; return; }
+  const id = hit.object.userData.region, st = regionStatus()[id];
+  tip.innerHTML = `<h4>${REGION_NAMES[id]}</h4>` + (st ? st.list.map(it => `<div><span style="color:${sevColor(it.severity)}">●</span> ${it.res.code} — ${esc(titleOf(it.res))}</div>`).join('') : '<div>No codes mapped here</div>');
+  tip.style.display = 'block';
+  tip.style.left = Math.max(8, Math.min(e.clientX - r.left + 12, r.width - 290)) + 'px';
+  tip.style.top = Math.max(8, Math.min(e.clientY - r.top + 12, r.height - 100)) + 'px';
+  clearTimeout(tip._t); tip._t = setTimeout(() => tip.style.display = 'none', 4000);
+});
+
+// Loop
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h;
+  const fit = w / h < 0.8 ? 1 + (0.8 - w / h) * 0.9 : 1;
+  HOME.pos.set(0, 1.12, 3.7 * fit);
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage); resize(); camera.position.copy(HOME.pos);
+
+const clock = new THREE.Clock();
+function tick() {
+  const t = clock.getElapsedTime();
+  xrayMat.uniforms.uTime.value = t;
+  if (fly) {
+    const k = Math.min(1, (performance.now() - fly.t0) / fly.dur), e = 1 - Math.pow(1 - k, 3);
+    controls.target.lerpVectors(fly.fT, fly.tT, e); camera.position.lerpVectors(fly.fP, fly.tP, e);
+    if (k >= 1) fly = null;
+  }
+  controls.update();
+  const selRegions = selected ? state.items.find(c => c.uid === selected)?.res.regions || [] : null;
+  for (const [id, r] of Object.entries(regions)) {
+    if (!r.active || !r.sprite) continue;
+    const s = SEV[r.active], dim = selRegions && !selRegions.includes(id) ? 0.25 : 1;
+    const pulse = 0.5 + 0.5 * Math.sin(t * (1.5 + s.k * 1.8) + r.anchor.y * 9);
+    r.mats.forEach(m => m.emissiveIntensity = (0.3 + pulse * 0.7) * dim);
+    const base = (0.12 + Math.min(r.size || 0.2, 0.5) * 0.55) * s.k * (mode === 'skin' ? 1.25 : 1);
+    r.sprite.scale.setScalar(base * (0.85 + pulse * 0.3));
+    r.sprite.material.opacity = (mode === 'skin' ? 0.95 : 0.7) * dim;
+  }
+  renderer.render(scene, camera);
+  layoutLabels(stage.clientWidth, stage.clientHeight);
+  requestAnimationFrame(tick);
+}
+render();
+tick();
+(async () => {
+  const onP = (msg, f) => { $('lmsg').textContent = msg + '…'; $('lbar').style.width = Math.round(8 + 92 * Math.min(1, f)) + '%'; };
+  let ok = false;
+  if (state.sex !== 'F' && !/model=simple/.test(location.hash)) {
+    try { await loadRealistic(onP); ok = true; } catch (e) { console.warn('Realistic model unavailable; using the built-in model.', e); }
+  }
+  if (ok) {
+    $('modelTag').textContent = 'Anatomical model: Z-Anatomy / BodyParts3D';
+    $('attrib').innerHTML = ' 3D anatomy: <a href="https://www.z-anatomy.com" target="_blank" rel="noopener">Z-Anatomy</a> (CC BY-SA 4.0) and BodyParts3D © DBCLS (CC BY-SA 2.1 JP), prepared by the <a href="https://github.com/Elwyn921/Acu361" target="_blank" rel="noopener">Acu361</a> project.';
+  } else {
+    REALISTIC_DS = false;
+    const data = await buildAnatomyAsync(state.sex === 'F' ? 'F' : 'M');
+    buildProceduralScene(data);
+    $('bMuscles').remove();
+    $('modelTag').textContent = state.sex === 'F' ? 'Built-in model (female)' : 'Built-in model (anatomical model could not be downloaded)';
+  }
+  setMode(mode);
+  render();
+  $('loading')?.remove();
+})().catch(err => { $('lmsg').textContent = 'Could not build the 3D model: ' + err.message; console.error(err); });
+</script>
+</body>
+</html>
