@@ -1845,6 +1845,7 @@ function addLayerMeshes(layer, meshes) {
     if (/bladder/.test(ln) && !/gall/.test(ln) && (!LM.bladder || ln === 'urinary bladder')) LM.bladder = m.c.clone();
     if (/body of sternum/.test(ln)) LM.sternum = m.c.clone();
     if (HIDDEN.has(m.name) || HIDE_RE.test(m.name) || (femaleMode && F_MALE_RE.test(m.name)) || (layer !== 'bone' && layer !== 'ligament' && inGroinBox(m.c)) || (layer === 'organ' && /omentum|peritone|mesenter|mesocolon|mesoappendix/i.test(m.name))) { m.geo.dispose(); continue; }
+    if (femaleMode && layer === 'muscle') femaleMorph(m.geo, false);
     const { region, mat } = classify(layer, m);
     const k = (region || '-') + '|' + mat;
     if (!groups.has(k)) groups.set(k, { region, mat, geos: [] });
@@ -1867,7 +1868,16 @@ function addSkin(meshes) {
   const geos = meshes.map(m => m.geo);
   let geo = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
   if (femaleMode) {
-    femaleMorph(geo);
+    const wts = femaleMorph(geo);
+    // the breast surface is also shown over the chest muscles in Muscles view
+    const ia = geo.index.array, bt = [];
+    for (let t = 0; t < ia.length; t += 3) if (wts[ia[t]] > 0.015 && wts[ia[t + 1]] > 0.015 && wts[ia[t + 2]] > 0.015) bt.push(ia[t], ia[t + 1], ia[t + 2]);
+    if (bt.length) {
+      const bg = new THREE.BufferGeometry(); bg.setAttribute('position', geo.attributes.position); bg.setAttribute('normal', geo.attributes.normal); bg.setIndex(bt);
+      bg.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.24, 0.1), 0.3);
+      const bm = new THREE.Mesh(bg, new THREE.MeshPhysicalMaterial({ color: new THREE.Color('#e9c7a2'), roughness: 0.55, sheen: 0.4, sheenColor: new THREE.Color('#ffe3c8'), side: THREE.DoubleSide }));
+      bm.userData.layer = 'breastSurf'; bm.visible = false; scene.add(bm); (layerMeshes.breastSurf ??= []).push(bm);
+    }
     const q = geo.attributes.position; LM.breastFront = { 1: -1, '-1': -1 };
     for (let i = 0; i < q.count; i++) for (const sd of [1, -1]) if (Math.abs(q.getX(i) - sd * 0.098) < 0.014 && Math.abs(q.getY(i) - 1.232) < 0.014) LM.breastFront[sd] = Math.max(LM.breastFront[sd], q.getZ(i));
     for (const sd of [1, -1]) if (LM.breastFront[sd] < 0) LM.breastFront = null;
@@ -1947,7 +1957,8 @@ const FEMALE_SOURCES = [
 ];
 /* Reshape the detailed body surface into a female figure. Works on position only, so the
    shorts get the same change and bones, organs and outline stay aligned.                  */
-function femaleMorph(geo) {
+function femaleMorph(geo, breasts = true) {
+  const wts = new Float32Array(geo.attributes.position.count);
   const p = geo.attributes.position, ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   for (let i = 0; i < p.count; i++) {
     let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
@@ -1955,13 +1966,14 @@ function femaleMorph(geo) {
     const bw = Math.exp(-(((y - 1.10) / 0.075) ** 2)), bh = Math.exp(-(((y - 0.90) / 0.095) ** 2));
     x *= 1 + gate * (-0.085 * bw + 0.085 * bh);
     z *= 1 + gate * (-0.04 * bw + (z < 0 ? 0.06 : 0.02) * bh);
-    if (z > 0.03) for (const sd of [1, -1]) {
+    if (breasts && z > 0.03) for (const sd of [1, -1]) {
       const dx = x - sd * 0.092, dy = (y - 1.24) * (y > 1.24 ? 1.2 : 0.9), r2 = (dx * dx + dy * dy) / (0.078 * 0.078);
-      if (r2 < 1) { const w = (1 - r2) * (1 - r2); z += 0.05 * w; y -= 0.008 * w; x += sd * 0.006 * w; }
+      if (r2 < 1) { const w = (1 - r2) * (1 - r2); wts[i] = w; z += 0.05 * w; y -= 0.008 * w; x += sd * 0.006 * w; }
     }
     p.setXYZ(i, x, y, z);
   }
-  p.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingBox(); geo.computeBoundingSphere();
+  p.needsUpdate = true; if (breasts) geo.computeVertexNormals(); geo.computeBoundingBox(); geo.computeBoundingSphere();
+  return wts;
 }
 function bumpy(geo, amp, freq) {
   const p = geo.attributes.position, n = geo.attributes.normal;
@@ -2077,6 +2089,7 @@ function setRealisticMode(m) {
     const rule = v[layer];
     for (const mesh of list) {
       if (layer === 'skinF') { mesh.visible = v.skin === 'solid'; continue; }
+      if (layer === 'breastSurf') { mesh.visible = m === 'muscles'; continue; }
       if (layer === 'skin' || layer === 'garment') {
         mesh.visible = !!rule && !(rule === 'solid' && layerMeshes.skinF);
         if (rule) { mesh.material = rule === 'xray' ? xrayMat : (layer === 'skin' ? skinMat : garmentMat); mesh.renderOrder = rule === 'xray' ? 10 : 0; }
