@@ -15,6 +15,8 @@ The page downloads the anatomical model at runtime from the [Acu361](https://git
 - Z-Anatomy - The libre 3D atlas of anatomy - CC-BY-SA 4.0
 - BodyParts3D - The Database Center for Life Science - CC-BY-SA 2.1 Japan
 
-If the model cannot be downloaded, the page falls back to a simpler built-in body.
+The female view (Male/Female switch, or `&sex=F` in the address) downloads the HuBMAP Human Reference Atlas *3D Reference Organ Set for Female* by Kristen Browne and Heidi Schlehlein (CC BY 4.0, geometry adapted), from the compressed copy in [gunout/atlas-human](https://github.com/gunout/atlas-human).
+
+If a model cannot be downloaded, the page falls back to a simpler built-in body.
 
 Illustrative visualization only. Not a diagnostic tool. CPT descriptors are not included (licensed by the AMA).

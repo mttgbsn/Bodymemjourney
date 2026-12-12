@@ -115,6 +115,7 @@
         <button data-m="muscles" id="bMuscles">Muscles</button>
         <button data-m="organs">Organs</button>
       </div>
+      <div class="seg" id="sexSeg"><button data-s="M">Male</button><button data-s="F">Female</button></div>
       <button class="ibtn on" id="bLabels">Labels</button>
       <button class="ibtn" id="bRotate">Rotate</button>
       <button class="ibtn" id="bReset">Reset</button>
@@ -1040,6 +1041,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -1448,7 +1450,17 @@ const skinMat = new THREE.MeshPhysicalMaterial({
   sheen: 0.55, sheenRoughness: 0.6, sheenColor: new THREE.Color('#ffd9c4'), side: THREE.DoubleSide
 });
 // cheap subsurface look: warm the terminator and let a little light wrap around the form
+const skinBands = { uBandOn: { value: 0 }, uH: { value: 1.7 } };
 skinMat.onBeforeCompile = sh => {
+  Object.assign(sh.uniforms, skinBands);
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
+    .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos; uniform float uBandOn; uniform float uH;')
+    .replace('#include <color_fragment>', `#include <color_fragment>
+    { float yn = vWPos.y / uH; float xn = abs(vWPos.x) / uH;
+      bool hips = yn > 0.455 && yn < 0.555 && xn < 0.125;
+      bool chest = yn > 0.69 && yn < 0.765 && xn < 0.105;
+      if (uBandOn > 0.5 && (hips || chest)) diffuseColor.rgb = vec3(0.15, 0.18, 0.24); }`);
   sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
     { float ndv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
       reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.32, 0.10, 0.06) * (1.0 - ndv) * 0.9; }`);
@@ -1618,7 +1630,8 @@ let realistic = false, modelBase = null, muscleLoading = null;
 let JOINTS = null, SPINE_Y = { ct: 1.445, tl: 1.075 };
 
 let _gltfLoader = null;
-function gltfLoader() { if (!_gltfLoader) { _gltfLoader = new GLTFLoader(); _gltfLoader.setMeshoptDecoder(MeshoptDecoder); } return _gltfLoader; }
+function gltfLoader() { if (!_gltfLoader) { _gltfLoader = new GLTFLoader(); _gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+  const dr = new DRACOLoader(); dr.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/libs/draco/gltf/'); _gltfLoader.setDRACOLoader(dr); } return _gltfLoader; }
 async function fetchBuf(url, onBytes) {
   const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 12000);
   let res; try { res = await fetch(url, { mode: 'cors', signal: ac.signal }); } finally { clearTimeout(timer); }
@@ -1905,6 +1918,130 @@ async function loadRealistic(onProgress) {
   }, { vessels: [0, 1.02, -0.03, 0.5], bones: [-0.1, 0.65, 0.0, 0.3], lungs: [-0.08, 1.29, 0.01, 0.3],
     ...Object.fromEntries(Object.entries(J).map(([k, v]) => [k, [v.x, v.y, v.z, 0.12]])) });
 }
+
+/* ===================================================================== FEMALE MODEL
+   HuBMAP Human Reference Atlas "3D Reference Organ Set for Female" (Visible Human Female),
+   CC BY 4.0, by Kristen Browne and Heidi Schlehlein. Loaded from a Draco-compressed copy.
+   Its structure is read generically: names decide body area, original colours are kept
+   where a structure is not recognised.                                                   */
+const FEMALE_SOURCES = [
+  'https://gunout.github.io/atlas-human/united-f-opt.glb',
+  'https://cdn.jsdelivr.net/gh/gunout/atlas-human@main/united-f-opt.glb',
+  'https://raw.githubusercontent.com/gunout/atlas-human/main/united-f-opt.glb'
+];
+const F_HIDE = /placenta|umbilic|fetus|foetus|amnio|chorion/i;
+const F_EXTRA = [
+  [/uter|ovar|fallopian|vagin|cervix|endometr|myometr/, 'reproductive', 'repro'],
+  [/mammary|breast|nipple|areola|lactiferous/, 'breast', 'gland'],
+  [/lymph node|lymph/, null, 'lymph'],
+  [/knee|menisc|cruciate|patell/, 'knee*', null],
+  [/spinal cord/, null, 'cord'],
+  [/eye|retina|cornea|lens|sclera/, 'eyes', null]
+];
+function classifyGeneric(raw, c) {
+  const name = raw.replace(/[_\-.]+/g, ' ').replace(/\bVH\b|\bF\b|\bM\b/g, ' ').toLowerCase();
+  if (/\bskin\b|integument|body surface/.test(name)) return { layer: 'skin' };
+  const done = (layer, r) => ({ layer, region: resolveRegion(r[1], c), mat: r[2] });
+  let r;
+  if ((r = F_EXTRA.find(x => x[0].test(name)))) return done(r[1] === 'knee*' ? 'ligament' : 'organ', r);
+  if (/arter|\bvein|venous|\bvena|aorta|vascula|blood vessel/.test(name) && !/kidney capsule/.test(name))
+    return { layer: 'vessel', region: /coronary/.test(name) ? 'heart' : 'vessels', mat: /vein|venous|vena/.test(name) ? 'vein' : 'artery' };
+  if ((r = matchRules(LIG_RULES, name, ''))) return done('ligament', r);
+  if ((r = matchRules(BONE_RULES, name, ''))) return done('bone', r);
+  if (/\bbone|vertebra|skull|crani|pelvis|skelet/.test(name)) return { layer: 'bone', region: /vertebra/.test(name) ? spineAt(c.y) : null, mat: 'bone' };
+  if ((r = matchRules(ORGAN_RULES, name, ''))) return done('organ', r);
+  if ((r = matchRules(NERVE_RULES, name, ''))) return done('nerve', r);
+  if (/nerve|ganglion|plexus/.test(name)) return { layer: 'nerve', region: null, mat: 'nerve' };
+  if (/muscle|muscul|tendon/.test(name)) return { layer: 'muscle', region: null, mat: 'muscle' };
+  return { layer: 'organ', region: null, mat: null };
+}
+async function loadFemale(onProgress) {
+  REALISTIC_DS = true;
+  let gltf = null, lastErr = null;
+  for (const url of FEMALE_SOURCES) {
+    try {
+      const buf = await fetchBuf(url, (got, total) => onProgress('Loading female anatomy', total ? got / total * 0.9 : 0.4));
+      gltf = await gltfLoader().parseAsync(buf, ''); break;
+    } catch (e) { lastErr = e; }
+  }
+  if (!gltf) throw lastErr || new Error('female model unavailable');
+  onProgress('Preparing anatomy', 0.95);
+  gltf.scene.updateMatrixWorld(true);
+  // collect meshes with the names of their ancestors
+  const items = [];
+  gltf.scene.traverse(o => {
+    if (!o.isMesh) return;
+    const names = []; for (let q = o; q && q !== gltf.scene; q = q.parent) if (q.name) names.push(q.name);
+    const label = names.join(' ');
+    if (F_HIDE.test(label)) return;
+    const g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    items.push({ label, geo: g, src: o.material });
+  });
+  if (!items.length) throw new Error('female model has no meshes');
+  // normalise: metres, y up, facing +z, soles at y = 0, centred
+  const box = new THREE.Box3(), tb = new THREE.Box3();
+  const measure = () => { box.makeEmpty(); for (const it of items) { it.geo.computeBoundingBox(); box.union(it.geo.boundingBox); } return box.getSize(new THREE.Vector3()); };
+  let size = measure();
+  const apply = m => items.forEach(it => it.geo.applyMatrix4(m));
+  if (size.z > size.y * 1.5) { apply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)); size = measure(); }
+  if (size.y > 10) { apply(new THREE.Matrix4().makeScale(0.001, 0.001, 0.001)); size = measure(); }
+  const ctr = box.getCenter(new THREE.Vector3());
+  apply(new THREE.Matrix4().makeTranslation(-ctr.x, -box.min.y, -ctr.z)); size = measure();
+  const H = size.y;
+  // feet point forward: if the lowest slice sits behind the body's middle, turn around
+  let fz = 0, fn = 0;
+  for (const it of items) { const p = it.geo.attributes.position; for (let i = 0; i < p.count; i += 7) if (p.getY(i) < H * 0.025) { fz += p.getZ(i); fn++; } }
+  if (fn && fz / fn < -0.01) apply(new THREE.Matrix4().makeRotationY(Math.PI));
+  const f = H / 1.7095;
+  SPINE_Y = { ct: 1.445 * f, tl: 1.075 * f };
+  skinBands.uH.value = H; skinBands.uBandOn.value = 1;
+  // build
+  const matCache = new Map();
+  for (const it of items) {
+    it.geo.computeBoundingBox(); it.geo.computeBoundingSphere();
+    const c = it.geo.boundingBox.getCenter(new THREE.Vector3());
+    const k = classifyGeneric(it.label, c);
+    if (k.layer === 'skin') {
+      const m = new THREE.Mesh(it.geo, xrayMat); m.renderOrder = 10; m.userData.layer = 'skin';
+      scene.add(m); (layerMeshes.skin ??= []).push(m); skinParts.push(m); continue;
+    }
+    const region = k.region && REGION_NAMES[k.region] ? k.region : null;
+    const key = (region || '-') + '|' + (k.mat || 'src:' + it.src.uuid);
+    let mat = matCache.get(key);
+    if (!mat) {
+      if (k.mat) mat = organMat(k.mat);
+      else {
+        mat = it.src.clone(); mat.side = THREE.DoubleSide;
+        if (!mat.emissive) mat = organMat('organ');
+        mat.userData = { baseEmissive: mat.emissive.clone() };
+      }
+      matCache.set(key, mat);
+    }
+    const mesh = new THREE.Mesh(it.geo, mat);
+    mesh.name = it.label; mesh.userData.layer = k.layer; mesh.userData.kind = k.mat;
+    if (mat.transparent) mesh.renderOrder = 5;
+    scene.add(mesh); (layerMeshes[k.layer] ??= []).push(mesh);
+    if (region) addToRegion(region, mesh);
+  }
+  realistic = true;
+  const S = v => [v[0] * f, v[1] * f, v[2] * f, v[3]];
+  const fixed = {
+    skin: [0.27, 0.98, 0.04, 0.25], systemic: [0, 1.14, 0.13, 0.5], breast: [0, 1.25, 0.1, 0.18],
+    brain: [0, 1.62, -0.01, 0.15], eyes: [0, 1.6, 0.075, 0.07], ears: [0, 1.585, 0, 0.15], face: [0, 1.54, 0.07, 0.1],
+    throat: [0, 1.5, 0.035, 0.06], thyroid: [0, 1.45, 0.035, 0.05], heart: [0.02, 1.24, 0.05, 0.12], lungs: [0, 1.27, 0.0, 0.3],
+    liver: [-0.06, 1.12, 0.04, 0.2], stomach: [0.06, 1.1, 0.05, 0.12], pancreas: [0.01, 1.06, 0.0, 0.12], kidneys: [0, 1.04, -0.05, 0.16],
+    intestines: [0, 0.97, 0.05, 0.22], bladder: [0, 0.86, 0.05, 0.07], reproductive: [0, 0.89, 0.03, 0.08],
+    vessels: [0, 1.02, -0.03, 0.5], bones: [-0.1, 0.65, 0.0, 0.3],
+    spine_cervical: [0, 1.47, -0.04, 0.08], spine_thoracic: [0, 1.28, -0.07, 0.25], spine_lumbar: [0, 1.0, -0.05, 0.15],
+    shoulderL: [0.17, 1.38, -0.01, 0.12], shoulderR: [-0.17, 1.38, -0.01, 0.12], elbowL: [0.21, 1.08, -0.03, 0.08], elbowR: [-0.21, 1.08, -0.03, 0.08],
+    wristL: [0.25, 0.83, 0.01, 0.1], wristR: [-0.25, 0.83, 0.01, 0.1], hipL: [0.09, 0.89, 0.0, 0.12], hipR: [-0.09, 0.89, 0.0, 0.12],
+    kneeL: [0.1, 0.48, 0.0, 0.08], kneeR: [-0.1, 0.48, 0.0, 0.08], ankleL: [0.1, 0.07, 0.02, 0.12], ankleR: [-0.1, 0.07, 0.02, 0.12]
+  };
+  finalizeRegions(Object.fromEntries(Object.entries(fixed).map(([k, v]) => [k, S(v)])), { vessels: S(fixed.vessels), bones: S(fixed.bones) });
+  HOME.target.y = H * 0.56;
+  console.info('Female model:', items.length, 'structures; layers', Object.fromEntries(Object.entries(layerMeshes).map(([k, v]) => [k, v.length])));
+}
 async function ensureMuscles(onProgress) {
   if (!realistic || layerMeshes.muscle) return;
   muscleLoading ??= (async () => {
@@ -1956,8 +2093,12 @@ function refreshResolutions() { state.items.forEach(it => it.res = resolveCode(i
   if (m) {
     loadItems(decodeURIComponent(m[1]).split(/[,;]/).map(t => { const [code, severity, side] = t.split(':'); return { code, severity, side }; }));
     const nm = location.hash.match(/name=([^&]+)/); if (nm) state.name = decodeURIComponent(nm[1]);
-    const sx = location.hash.match(/sex=([MF])/i); if (sx) state.sex = sx[1].toUpperCase();
   } else loadItems(PATIENT.items);
+  const sx = location.hash.match(/sex=([MF])/i); if (sx) state.sex = sx[1].toUpperCase();
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('bhm-switch') || 'null'); sessionStorage.removeItem('bhm-switch');
+    if (saved) { state.name = saved.name; state.age = saved.age; state.sex = saved.sex; loadItems(saved.items); }
+  } catch (e) {}
 })();
 
 function regionStatus() {
@@ -2166,6 +2307,16 @@ function setMode(m) {
   alwaysOn.forEach(p => p.visible = true);
   applyFocus();
 }
+document.querySelectorAll('#sexSeg button').forEach(b => {
+  b.classList.toggle('on', (state.sex === 'F' ? 'F' : 'M') === b.dataset.s);
+  b.onclick = () => {
+    if ((state.sex === 'F' ? 'F' : 'M') === b.dataset.s) return;
+    const items = state.items.map(it => ({ code: it.code, severity: it.severity, side: it.side, note: it.note }));
+    try { sessionStorage.setItem('bhm-switch', JSON.stringify({ name: state.name, age: state.age, sex: b.dataset.s, items })); } catch (e) {}
+    location.hash = 'codes=' + encodeURIComponent(items.map(i => [i.code, i.severity, i.side].join(':')).join(',')) + '&sex=' + b.dataset.s;
+    location.reload();
+  };
+});
 $('bLabels').onclick = e => { showLabels = !showLabels; e.currentTarget.classList.toggle('on', showLabels); buildLabels(); };
 $('bRotate').onclick = e => { controls.autoRotate = !controls.autoRotate; e.currentTarget.classList.toggle('on', controls.autoRotate); };
 $('bReset').onclick = () => { selected = null; tappedRegion = null; render(); resetView(); };
@@ -2287,11 +2438,16 @@ render();
 tick();
 (async () => {
   const onP = (msg, f) => { $('lmsg').textContent = msg + '…'; $('lbar').style.width = Math.round(8 + 92 * Math.min(1, f)) + '%'; };
-  let ok = false;
-  if (state.sex !== 'F' && !/model=simple/.test(location.hash)) {
-    try { await loadRealistic(onP); ok = true; } catch (e) { console.warn('Realistic model unavailable; using the built-in model.', e); }
+  let ok = false, okF = false;
+  if (!/model=simple/.test(location.hash)) {
+    try { if (state.sex === 'F') { await loadFemale(onP); okF = true; } else { await loadRealistic(onP); ok = true; } }
+    catch (e) { console.warn('Realistic model unavailable; using the built-in model.', e); }
   }
-  if (ok) {
+  if (okF) {
+    $('bMuscles').remove();
+    $('modelTag').textContent = 'Anatomical model: HuBMAP Human Reference Atlas (female)';
+    $('attrib').innerHTML = ' 3D anatomy: Kristen Browne and Heidi Schlehlein, <a href="https://humanatlas.io/3d-reference-library" target="_blank" rel="noopener">Human Reference Atlas / HuBMAP</a>, 3D Reference Organ Set for Female (CC BY 4.0), geometry adapted; compressed copy from <a href="https://github.com/gunout/atlas-human" target="_blank" rel="noopener">gunout/atlas-human</a>.';
+  } else if (ok) {
     $('modelTag').textContent = 'Anatomical model: Z-Anatomy / BodyParts3D';
     $('attrib').innerHTML = ' 3D anatomy: <a href="https://www.z-anatomy.com" target="_blank" rel="noopener">Z-Anatomy</a> (CC BY-SA 4.0) and BodyParts3D © DBCLS (CC BY-SA 2.1 JP), prepared by the <a href="https://github.com/Elwyn921/Acu361" target="_blank" rel="noopener">Acu361</a> project.';
   } else {
