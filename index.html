@@ -57,6 +57,17 @@
   .cond .note{font-size:12px;color:#b8c6dc;margin-top:3px}
   .cond .ab{font-size:11.5px;color:var(--muted);margin-top:5px;display:none}
   .cond.sel .ab{display:block}
+  .pwtag{color:var(--accent);border:1px solid #24496a;border-radius:10px;padding:0 6px;font-size:10.5px}
+  .pw{margin-top:9px;padding:9px 10px;border-radius:8px;background:#0a111c;border:1px solid var(--line);color:#b8c6dc;font-size:12px;line-height:1.45}
+  .pwh{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:4px}
+  .pwh b{color:var(--text);font-size:12.5px}
+  .pwb{font-size:10px;padding:1px 7px;border-radius:10px;border:1px solid;white-space:nowrap}
+  .pwb.ok{color:var(--controlled)} .pwb.mid{color:var(--mild)} .pwb.low{color:var(--severe)}
+  .pwr{margin-top:5px} .pwr i{display:block;font-style:normal;font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
+  .pwr.av i{color:var(--moderate)}
+  .pws{margin-top:8px;padding-top:7px;border-top:1px solid var(--line)} .pws u{text-decoration:none;color:var(--text);font-weight:600}
+  .pwf{margin-top:8px;font-size:11px;color:var(--muted)} .pwf a{color:#8fb9d6}
+  .pwd{margin-top:6px;font-size:10.5px;color:#6b7b94}
   .pill{font-size:11px;padding:3px 8px;border-radius:20px;border:1px solid;cursor:pointer;white-space:nowrap;background:transparent;font-family:inherit}
   .x{background:none;border:0;color:#5d6b82;font-size:16px;cursor:pointer;padding:0 2px;line-height:1}
   .x:hover{color:var(--severe)}
@@ -2107,6 +2118,222 @@ function setRealisticMode(m) {
   }
 }
 
+/* ===================================================================== CLINICAL PATHWAYS
+   Draft pathways compiled from public guidelines (document dated 12 Dec 2026).
+   Not treatment advice; not reviewed by a clinician. Basis: Opened = source page read;
+   Summary = search summary or press release; Recall = general knowledge, unverified.
+   icd = undotted ICD-10-CM prefixes that bring a pathway up for a code.                 */
+const PW_FIELDS = ['Enters when', 'First line', 'Escalate', 'Advanced care or referral', 'Avoid'];
+const PATHWAYS = [
+  { id: 'lbp', name: 'Lower back pain', group: 'Musculoskeletal', basis: 'Opened',
+    icd: ['M545', 'M544', 'M543', 'M5415', 'M5416', 'M5417', 'M51', 'M4806', 'M4807', 'M47816', 'M47817', 'S39012'],
+    src: ['VA/DoD 2022 provider summary', 'https://www.healthquality.va.gov/guidelines/Pain/lbp/VADoDLBPCPGProviderSummaryFinal508.pdf'],
+    note: 'Also built from Cigna\'s 2021 provider guide and the 2023 Cigna–EviCore spine imaging and epidural guidelines; the 2026 EviCore versions were not opened.',
+    stages: [
+      ['0. Triage — any new episode', 'History and exam for red flags (strong). Imaging and labs when deficits or red flags are present (strong). Screen mood and psychosocial risk (weak for).', 'Delaying work-up when a red flag is present', 'EviCore waives the 6-week rule for weakness, cancer, cauda equina, fracture, infection, aneurysm, or severe radicular pain'],
+      ['1. Early acute — under 2 weeks, no red flags', 'Reassure, stay active, NSAIDs (weak for), home exercise. Cigna\'s guide adds a check-in within 3–5 days.', 'Routine imaging (strong against); benzodiazepines (strong against); bed rest', 'None'],
+      ['2. Late acute — 2–6 weeks, not improving', 'Clinician-directed structured exercise (weak for). Visit at 2–3 weeks if no progress.', 'Systemic steroids, acetaminophen (weak against)', 'None'],
+      ['3. Subacute — 7–12 weeks', 'Continue exercise; re-evaluate. MRI can now be requested.', 'Imaging requested before the 6-week trial is documented', 'MRI needs a failed 6-week provider-directed trial within the last 3 months, plus a re-evaluation'],
+      ['4. Chronic — over 12 weeks', 'CBT, exercise, spinal manipulation, acupuncture, duloxetine, NSAIDs and multidisciplinary programs (all weak for). Pain specialist if opioids pass one month or 30 MME per day (Cigna\'s guide).', 'Opioids, muscle relaxants, acetaminophen (weak against); benzodiazepines (strong against)', 'None'],
+      ['5. Interventional — radicular pain with matching imaging, or confirmed facet pain', 'Radiofrequency ablation for facet or sacroiliac pain (weak for). Epidural steroid injection: VA/DoD is neutral.', 'Facet steroid injections; spinal cord stimulation (weak against); epidurals for back pain with no leg symptoms', 'Epidural needs radicular pain, 4 weeks of failed conservative care and matching imaging within 24 months. Limits: 3 sessions in 6 months, 4 in 12 months. A repeat needs 50% relief lasting 2 weeks. Not covered for axial pain.'],
+      ['6. Surgery — nerve compression or instability on imaging that matches symptoms', 'Surgical consult after supervised conservative care. VA/DoD makes no surgery recommendation.', 'Fusion for nonspecific back pain', 'Retired Cigna policy 0303 required 3 months of conservative care and 6 weeks tobacco-free. Current EviCore spine surgery guidelines (effective 4 August 2026) not opened.']
+    ] },
+  { id: 'knee_oa', name: 'Knee osteoarthritis', group: 'Musculoskeletal', basis: 'Opened', icd: ['M17'],
+    src: ['AAOS 2021', 'https://www.aaos.org/globalassets/quality-and-practice-resources/osteoarthritis-of-the-knee/oak3cpg.pdf'],
+    rows: ['Diagnosed knee osteoarthritis',
+      'Exercise, self-management and education programs, oral or topical NSAIDs, acetaminophen (all strong); sustained weight loss (moderate)',
+      'Steroid injection for short-term relief; braces or a cane (moderate)',
+      'Partial meniscectomy only for a meniscal tear with mild to moderate arthritis after nonsurgical care fails. Joint replacement is reviewed by EviCore (CMM-311, not opened); Cigna\'s retired policy 0347 required advanced X-ray disease and failed nonsurgical care.',
+      'Opioids including tramadol (strong against); arthroscopic lavage or debridement; routine hyaluronic acid injections; lateral wedge insoles'] },
+  { id: 'hip_oa', name: 'Hip osteoarthritis', group: 'Musculoskeletal', basis: 'Recall', icd: ['M16'],
+    rows: ['Diagnosed hip osteoarthritis', 'Same conservative core as knee', 'Steroid injection', 'Joint replacement, reviewed by EviCore (CMM-313, not opened)', 'Opioids'] },
+  { id: 'neck', name: 'Neck pain and radiculopathy', group: 'Musculoskeletal', basis: 'EviCore imaging rule Opened; treatment steps Recall',
+    icd: ['M542', 'M50', 'M5411', 'M5412', 'M5413', 'M47812', 'M4802'],
+    rows: ['New neck or arm pain', 'Red-flag check; stay active; exercise; NSAIDs', 'Physical therapy',
+      'MRI needs a failed 6-week provider-directed trial unless a red flag is present (EviCore). Surgical consult for myelopathy or persistent radiculopathy.',
+      'Early imaging; repeat injections; opioids'] },
+  { id: 'rotator', name: 'Rotator cuff', group: 'Musculoskeletal', basis: 'Summary (press release)', icd: ['M751', 'S460'],
+    src: ['AAOS 2025', 'https://www.aaos.org/aaos-home/newsroom/press-releases/aaos-updates-clinical-practice-guideline-for-the-management-of-rotator-cuff-injuries/'],
+    rows: ['Symptomatic tear', 'Physical therapy or surgical repair for small to medium full-thickness tears; both improve outcomes (strong)', 'A single steroid injection can be considered',
+      'Surgical repair; healed repairs do better than nonoperative care (moderate). Reviewed by EviCore (CMM-315, effective 8 December 2026, not opened).', 'Multiple steroid injections'] },
+  { id: 'osteoporosis', name: 'Osteoporosis', group: 'Musculoskeletal', basis: 'Screening Opened; treatment steps not covered', icd: ['M80', 'M81', 'Z13820'],
+    src: ['USPSTF 2025', 'https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/osteoporosis-screening'],
+    rows: ['Women 65 and older; postmenopausal women under 65 with a risk factor and raised risk on a clinical tool', 'Bone density (DXA) screening (grade B)', 'Treatment when osteoporosis is found',
+      'Evidence is insufficient for screening men', 'Screening outside these groups'] },
+
+  { id: 't2d', name: 'Type 2 diabetes', group: 'Cardiometabolic and kidney', basis: 'Opened (revisions summary). First-line metformin is Recall.', icd: ['E11'],
+    src: ['ADA Standards of Care 2026, summary of revisions', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12690167'],
+    rows: ['Screening at ages 35–70 with overweight or obesity (USPSTF, grade B), then diagnosis',
+      'Education and self-management support; 5–7% weight loss; yearly BMI check; ACE inhibitor or ARB when urine albumin is high or eGFR is under 60',
+      'With kidney disease: SGLT2 inhibitor, and a GLP-1 drug with heart benefit. With heart failure and preserved pumping: a GLP-1 or dual GIP/GLP-1 drug. Systolic goal under 120 is encouraged at high heart or kidney risk.',
+      'Continuous glucose monitoring from diagnosis for anyone on insulin or on drugs that can cause low blood sugar; automated insulin delivery offered to adults on insulin',
+      'Adding a fibrate, niacin or omega-3 supplement to a statin for heart benefit'] },
+  { id: 'htn', name: 'Hypertension', group: 'Cardiometabolic and kidney', basis: 'Opened (AHA summary). The stage 1 medication threshold by PREVENT risk is not in the summary.',
+    icd: ['I10', 'I11', 'I12', 'I13', 'I15', 'I16'],
+    src: ['2025 AHA/ACC guideline, AHA summary', 'https://newsroom.heart.org/news/new-high-blood-pressure-guideline-emphasizes-prevention-early-treatment-to-reduce-cvd-risk'],
+    rows: ['Stage 1 is 130–139 or 80–89; stage 2 is 140 or 90 and above. Confirm with home monitoring.',
+      'Lifestyle for everyone: sodium under 2,300 mg a day, 5% weight loss, DASH-style diet, activity, little or no alcohol. Urine albumin test for all.',
+      'First-line drugs: ACE inhibitor, ARB, long-acting calcium channel blocker or thiazide-type diuretic. Stage 2 starts two drugs, ideally in one pill. Goal under 130/80.',
+      'Screening for primary aldosteronism in more patients, including those with sleep apnea; GLP-1 drug may be added with overweight or obesity',
+      'None stated in the summary'] },
+  { id: 'lipids', name: 'High cholesterol', group: 'Cardiometabolic and kidney', basis: 'Summary. This replaces the 2018 guideline.', icd: ['E78'],
+    src: ['2026 ACC/AHA dyslipidemia guideline', 'https://www.acc.org/About-ACC/Press-Releases/2026/03/13/18/01/ACCAHA-Issue-Updated-Guideline-For-Managing-Lipids-Cholesterol'],
+    rows: ['Lipid panel every 5 years from age 19; risk scored with the PREVENT calculator',
+      'Lifestyle first; statin when risk warrants (USPSTF: ages 40–75 with a risk factor and 10-year risk of 10% or more)',
+      'Treat to LDL goals: under 100 at low to intermediate risk, under 70 at high risk, under 55 with established very-high-risk heart disease',
+      'Lipoprotein(a) measured once in adulthood; coronary calcium scoring used selectively', 'None stated in the summaries'] },
+  { id: 'cad', name: 'Coronary artery disease', group: 'Cardiometabolic and kidney', basis: 'Summary', icd: ['I20', 'I25'],
+    src: ['2023 chronic coronary disease guideline, ACC key points', 'https://www.acc.org/latest-in-cardiology/ten-points-to-remember/2023/07/17/19/06/2023-guideline-for-chronic-coronary-disease-gl-ccd'],
+    rows: ['Known coronary disease or chronic angina',
+      'Healthy diet and exercise for all; cardiac rehab for eligible patients; statin first for lipids; a calcium channel blocker or beta blocker first for angina',
+      'SGLT2 inhibitor or GLP-1 drug for selected patients, with or without diabetes',
+      'Revascularization for lifestyle-limiting angina despite medication, with a treatable narrowing',
+      'Routine repeat stress or anatomic testing with no change in symptoms; long-term beta blockers without a heart attack in the past year, reduced pumping function or another reason; fish oil supplements'] },
+  { id: 'hf', name: 'Heart failure', group: 'Cardiometabolic and kidney', basis: 'Summary. Post-discharge visit timing is Recall.', icd: ['I50'],
+    src: ['2022 AHA/ACC/HFSA guideline, AHA key points', 'https://professional.heart.org/en/science-news/2022-guideline-for-the-management-of-heart-failure/top-things-to-know'],
+    rows: ['Diagnosis, classified by ejection fraction',
+      'Reduced (40% or less): four drug classes: ARNI (or ACE inhibitor or ARB), beta blocker, mineralocorticoid blocker, SGLT2 inhibitor',
+      'Mildly reduced or preserved: SGLT2 inhibitor (class 2a). Keep treatment going if ejection fraction recovers.',
+      'Heart failure specialty team for advanced disease, including palliative care', 'Routine nitrates or PDE-5 drugs in preserved ejection fraction'] },
+  { id: 'afib', name: 'Atrial fibrillation', group: 'Cardiometabolic and kidney', basis: 'Opened (top messages only). Anticoagulant choice and aspirin guidance are Recall.', icd: ['I48'],
+    src: ['2023 ACC/AHA/ACCP/HRS guideline', 'https://www.ahajournals.org/doi/10.1161/CIR.0000000000001193'],
+    rows: ['New diagnosis',
+      'Yearly stroke risk from a validated score decides anticoagulation; lifestyle and risk-factor change is a pillar (weight, activity, alcohol, smoking, blood pressure)',
+      'Early and continued rhythm control',
+      'Catheter ablation as first-line therapy in selected patients (class 1); left atrial appendage closure when long-term anticoagulation is not possible (class 2a)',
+      'Not confirmed from the page'] },
+  { id: 'ckd', name: 'Chronic kidney disease', group: 'Cardiometabolic and kidney', basis: 'Opened', icd: ['N18', 'E1122', 'E1022', 'I12', 'I13'],
+    src: ['KDIGO 2024 executive summary', 'https://kdigo.org/wp-content/uploads/2017/02/KDIGO-2024-CKD-Guideline-Executive-Summary.pdf'],
+    rows: ['Staged by cause, eGFR and urine albumin',
+      'ACE inhibitor or ARB with raised albumin; SGLT2 inhibitor with diabetes and eGFR of 20 or more, or with albumin ratio of 200 mg/g or more, or with heart failure; statin from age 50; systolic under 120 when tolerated',
+      'In diabetes: a nonsteroidal mineralocorticoid blocker if albumin stays raised, and a long-acting GLP-1 drug if glucose targets are missed',
+      'Validated kidney-failure risk equation: 5-year risk of 3–5% can justify referral; 2-year risk above 40% or GFR under 15–20 starts dialysis access or transplant planning',
+      'Combining an ACE inhibitor with an ARB; unreviewed over-the-counter and herbal remedies; NSAIDs for gout when alternatives exist'] },
+  { id: 'obesity', name: 'Obesity', group: 'Cardiometabolic and kidney', basis: 'Screening and first line Opened; medication and surgery thresholds Recall', icd: ['E66'],
+    rows: ['BMI of 30 or more (USPSTF)', 'Intensive, multicomponent behavioral program (USPSTF, grade B)', 'Medication, with dose balanced against benefit and tolerability (ADA 2026)', 'Metabolic surgery', 'Not verified'] },
+
+  { id: 'cancer', name: 'Cancer navigation', group: 'Cancer', basis: 'Recall, except stage 7 (Summary)', icd: ['C', 'D0'],
+    note: 'Treatment itself follows tumor-specific guidelines not compressed here. This is the navigation pathway around treatment.',
+    stages: [
+      ['1. Abnormal screen or symptom', 'Diagnostic work-up scheduled promptly, with a named navigator', 'Lost follow-up after an abnormal result', 'None'],
+      ['2. Diagnosis and staging', 'Staging matched to stage and risk; biomarker and genetic testing before drug therapy begins; in-network cancer center', 'PET, CT or bone scans for early, low-risk breast or prostate cancer', 'EviCore oncology imaging and molecular lab guidelines'],
+      ['3. Treatment plan', 'Plan reviewed against guidelines; second opinion offered for complex or rare cancers', 'Starting drug therapy before biomarker results that would change it', 'EviCore medical oncology pathways and medications policy; NCCN compendium'],
+      ['4. Active treatment', 'Infusion at office, home or infusion center where safe; biosimilars where available; a symptom line with same-day response', 'ER visits and admissions for nausea, dehydration, pain or fever that outpatient care could manage', 'Cigna site-of-care policy 1605; EviCore radiation oncology guidelines'],
+      ['5. Oral cancer drugs', 'Adherence checks and side-effect calls through the specialty pharmacy', 'Unfilled or abandoned prescriptions', 'Cigna drug coverage policies'],
+      ['6. Survivorship', 'Surveillance on the guideline schedule; return to primary care with a written plan', 'Routine tumor markers and advanced imaging in members with no symptoms', 'EviCore oncology imaging guidelines'],
+      ['7. Advanced disease', 'Referral to a specialist palliative care team early in the disease, alongside active treatment, for advanced solid tumors and blood cancers (ASCO 2024; Summary)', 'Chemotherapy in the last 14 days of life; hospice under 3 days; ICU stays in the last month (Recall)', 'None']
+    ] },
+
+  { id: 'depression', name: 'Depression', group: 'Behavioral health and substance use', basis: 'Opened (pocket card)', icd: ['F32', 'F33'],
+    src: ['VA/DoD 2022', 'https://www.healthquality.va.gov/guidelines/MH/mdd/'],
+    rows: ['Screening of all adults, including pregnant and postpartum (USPSTF, grade B); PHQ-9; check suicide risk; rule out medical causes',
+      'Psychotherapy, medication or both, chosen with the member; collaborative care in primary care; track scores from the start',
+      'After 4–6 weeks at full dose with partial or no response: switch, add psychotherapy, or augment',
+      'Further options: ECT, transcranial magnetic stimulation, ketamine or esketamine. Continue the antidepressant at least 6 months after remission; add CBT at high relapse risk.',
+      'Stopping medication soon after remission'] },
+  { id: 'anxiety', name: 'Anxiety disorders', group: 'Behavioral health and substance use', basis: 'Screening Opened; treatment Recall', icd: ['F40', 'F41'],
+    rows: ['Screening of adults, including pregnant and postpartum (USPSTF, grade B)', 'Cognitive behavioral therapy, or an SSRI or SNRI', 'Combine therapy and medication', 'Psychiatry for treatment-resistant cases', 'Long-term benzodiazepines'] },
+  { id: 'ptsd', name: 'PTSD', group: 'Behavioral health and substance use', basis: 'Opened (pocket card)', icd: ['F431'],
+    src: ['VA/DoD 2023', 'https://www.healthquality.va.gov/guidelines/MH/ptsd/'],
+    rows: ['Screen with the PC-PTSD-5', 'Individual, manualized psychotherapy, by member preference',
+      'Medication when psychotherapy is unavailable or not preferred: an SSRI such as sertraline or an SNRI such as venlafaxine, for 8–12 weeks',
+      'Other suggested psychotherapies or medications', 'Benzodiazepines and cannabis (Recall; not on the pocket card)'] },
+  { id: 'oud', name: 'Opioid use disorder', group: 'Behavioral health and substance use', basis: 'Opened (pocket card)', icd: ['F11'],
+    src: ['VA/DoD 2021', 'https://www.healthquality.va.gov/guidelines/MH/sud/'],
+    rows: ['Screening for unhealthy drug use in adults (USPSTF, grade B)', 'Buprenorphine/naloxone or methadone (recommended)', 'Extended-release naltrexone (suggested)',
+      'Withdrawal management alone only for members who cannot use maintenance treatment', 'Methadone for withdrawal outside inpatient or opioid treatment programs'] },
+  { id: 'aud', name: 'Alcohol use disorder', group: 'Behavioral health and substance use', basis: 'Opened (pocket card)', icd: ['F10'],
+    src: ['VA/DoD 2021', 'https://www.healthquality.va.gov/guidelines/MH/sud/'],
+    rows: ['AUDIT-C score of 5 or more; screening and brief counseling for adults (USPSTF, grade B)',
+      'Brief intervention; naltrexone or topiramate (recommended); CBT, motivational enhancement, 12-step facilitation, couples therapy',
+      'Acamprosate or disulfiram (suggested); gabapentin as second line', 'Benzodiazepines for moderate to severe withdrawal, then ongoing treatment', 'Detox with no follow-up treatment (Recall)'] },
+
+  { id: 'asthma', name: 'Asthma', group: 'Respiratory, maternity, autoimmune and other', basis: 'Summary', icd: ['J45'],
+    src: ['GINA 2026', 'https://ginasthma.org/reports/'],
+    rows: ['Confirmed diagnosis', 'Mild asthma: low-dose inhaled steroid–formoterol as needed, as an anti-inflammatory reliever', 'Steps 3–5: the same inhaler as daily maintenance and reliever',
+      'Specialist referral for uncontrolled severe asthma; biologics', 'Treating with a short-acting rescue inhaler alone'] },
+  { id: 'copd', name: 'COPD', group: 'Respiratory, maternity, autoimmune and other', basis: 'Summary', icd: ['J44', 'J43'],
+    src: ['GOLD 2026', 'https://goldcopd.org'],
+    rows: ['Spirometry-confirmed diagnosis', 'Group A: a long-acting bronchodilator (the 2027 report specifies a LAMA). Groups B and E: LABA plus LAMA, in one inhaler.',
+      'Add an inhaled steroid for flare-ups when blood eosinophils are 300 or more', 'Dupilumab or mepolizumab for continued flare-ups on triple therapy with eosinophils of 300 or more',
+      'Missing the basics: smoking cessation, vaccines (flu, COVID-19, pneumococcal, RSV), pulmonary rehab, post-flare care'] },
+  { id: 'sinusitis', name: 'Acute sinusitis', group: 'Respiratory, maternity, autoimmune and other', basis: 'Opened (UK source; US IDSA criteria not opened)', icd: ['J01'],
+    src: ['NICE NG79', 'https://www.nice.org.uk/guidance/ng79/chapter/Recommendations'],
+    rows: ['Acute symptoms, which usually last 2–3 weeks', 'No antibiotic, or a back-up prescription to use if no better in 7 days or rapidly worse', 'Immediate antibiotic if very unwell or at high risk of complications',
+      'Hospital for severe infection or eye or brain complications', 'Routine immediate antibiotics'] },
+  { id: 'maternity', name: 'Maternity', group: 'Respiratory, maternity, autoimmune and other', basis: 'Opened (USPSTF); measures Summary; postpartum visit timing Recall', icd: ['O', 'Z34', 'Z3A'],
+    src: ['USPSTF A and B recommendations', 'https://www.uspreventiveservicestaskforce.org/uspstf/recommendation-topics/uspstf-a-and-b-recommendations'],
+    rows: ['Confirmed pregnancy',
+      'Blood pressure measured throughout pregnancy; depression and anxiety screening; low-dose aspirin (81 mg) after 12 weeks for members at high risk of preeclampsia',
+      'Gestational diabetes screening at 24 weeks or later; counseling referral for members at risk of perinatal depression',
+      'Blood pressure monitoring and treatment after delivery; yearly checks after pregnancy-related hypertension (AHA 2025)',
+      'Elective delivery from 37 to under 39 weeks (PC-01); cesarean in first-time, term, single, head-down births without a reason (PC-02)'] },
+  { id: 'ra', name: 'Rheumatoid arthritis', group: 'Respiratory, maternity, autoimmune and other', basis: 'Summary', icd: ['M05', 'M06'],
+    src: ['ACR 2021', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC9273041/'],
+    rows: ['Diagnosis', 'Methotrexate alone for moderate to high disease activity (strong); hydroxychloroquine for low activity',
+      'Treat to a target of low disease activity; switch oral methotrexate to injections before changing drugs', 'Add a biologic or targeted drug when not at target on maximum methotrexate (conditional)',
+      'Biologics or combinations before methotrexate has been maximized; reliance on steroids'] },
+  { id: 'uc', name: 'Ulcerative colitis', group: 'Respiratory, maternity, autoimmune and other', basis: 'Opened (UK source; biologic steps and Crohn\'s disease not covered; ACG and AGA not opened)', icd: ['K51'],
+    src: ['NICE NG130', 'https://www.nice.org.uk/guidance/ng130/chapter/Recommendations'],
+    rows: ['Diagnosis, by extent and severity', 'Mild to moderate: topical then oral aminosalicylate, reviewed at 4 weeks',
+      'Time-limited steroid course (4–8 weeks); azathioprine or mercaptopurine after 2 or more steroid-treated flares in a year',
+      'Acute severe: admission, IV steroids, joint care by a gastroenterologist and surgeon', 'Steroids as maintenance'] },
+  { id: 'psoriasis', name: 'Psoriasis', group: 'Respiratory, maternity, autoimmune and other', basis: 'Opened (UK source; AAD–NPF not opened)', icd: ['L40'],
+    src: ['NICE CG153', 'https://www.nice.org.uk/guidance/cg153/chapter/Recommendations'],
+    rows: ['Diagnosis, with severity and impact recorded', 'Topical steroid plus vitamin D analogue, reviewed at 4 weeks', 'Narrowband UVB light therapy; then methotrexate as first systemic drug',
+      'Biologic after systemic drugs or light therapy fail in severe disease; choose the least expensive suitable option. Yearly check for psoriatic arthritis.',
+      'Potent steroids on the face or skin folds; light therapy as routine maintenance'] },
+  { id: 'ms', name: 'Multiple sclerosis', group: 'Respiratory, maternity, autoimmune and other', basis: 'Recall (source pages did not load)', icd: ['G35'],
+    rows: ['Diagnosis by a neurologist', 'Start disease-modifying therapy early', 'Move to a higher-efficacy drug on new relapses or MRI activity', 'MS center; infusion at a lower-cost site', 'Treatment gaps'] },
+  { id: 'migraine', name: 'Migraine', group: 'Respiratory, maternity, autoimmune and other', basis: 'Opened (UK source; CGRP drugs and the American Headache Society statement not opened)', icd: ['G43'],
+    src: ['NICE CG150', 'https://www.nice.org.uk/guidance/cg150/chapter/Recommendations'],
+    rows: ['Recurrent headaches meeting criteria, no red flags', 'Triptan with an NSAID or acetaminophen; anti-nausea drug', 'Preventive: topiramate or propranolol, then amitriptyline; review at 6 months',
+      'Referral for red flags such as sudden severe onset, new deficits or fever', 'Imaging for reassurance alone; opioids or ergots; gabapentin for prevention; overuse of acute drugs'] },
+  { id: 'osa', name: 'Sleep apnea', group: 'Respiratory, maternity, autoimmune and other', basis: 'Summary', icd: ['G4733'],
+    src: ['Cigna sleep program', 'https://static.cigna.com/assets/chcp/resourceLibrary/preCertification/sleep.html'],
+    note: 'Cigna covers either test at a contracted facility, and EviCore supports adherence for the first 90 days of PAP therapy.',
+    rows: ['Daytime sleepiness with snoring, witnessed apneas or hypertension', 'Home sleep apnea test for uncomplicated adults with likely moderate to severe apnea',
+      'In-lab study if the home test is negative or inconclusive, or with significant heart or lung disease, opioid use or prior stroke (AASM)',
+      'PAP therapy; oral appliance if PAP is not tolerated', 'In-lab study when a home test is suitable'] },
+  { id: 'thyroid', name: 'Thyroid disease', group: 'Respiratory, maternity, autoimmune and other', basis: 'Recall (source page did not load)', icd: ['E00', 'E01', 'E02', 'E03', 'E04', 'E05', 'E06', 'E07'],
+    rows: ['Abnormal TSH', 'Levothyroxine for hypothyroidism, TSH re-check at 6–8 weeks', 'Yearly TSH once stable', 'Endocrinology for nodules or hyperthyroidism', 'T3 testing in hypothyroidism'] },
+  { id: 'vte', name: 'Blood clots', group: 'Respiratory, maternity, autoimmune and other', basis: 'Recall (source page did not load)', icd: ['I26', 'I824', 'I825', 'I8222', 'I8221'],
+    rows: ['Confirmed clot in leg or lung', 'Direct oral anticoagulant; outpatient care for low-risk cases', 'Three months of treatment, then decide on extending',
+      'Hematology for unprovoked or repeat clots', 'Clotting-disorder tests after a provoked clot; routine vein filters'] }
+];
+// USPSTF cancer screening rows (Basis: Opened), shown beside the matching cancer or screening-encounter code
+const SCREENING = [
+  { name: 'Breast cancer screening', icd: ['C50', 'D05', 'Z1231', 'Z1239'], text: 'Women 40–74: mammogram every 2 years (USPSTF grade B, April 2024).' },
+  { name: 'Colorectal cancer screening', icd: ['C18', 'C19', 'C20', 'Z1211', 'Z1212'], text: 'Adults 45–49 (grade B) and 50–75 (grade A): screening by any recommended strategy (USPSTF, May 2021).' },
+  { name: 'Lung cancer screening', icd: ['C34', 'Z122'], text: 'Ages 50–80 with a 20 pack-year history, smoking now or quit within 15 years: low-dose CT every year (USPSTF grade B, March 2021).' },
+  { name: 'Cervical cancer screening', icd: ['C53', 'D06', 'Z124'], text: 'Women 21–29: cytology every 3 years. Ages 30–65: cytology every 3 years, HPV test every 5 years, or both every 5 years (USPSTF grade A, August 2018).' },
+  { name: 'Prostate cancer screening', icd: ['C61', 'Z125'], text: 'Men 55–69: PSA only as an individual decision after discussing benefits and harms (USPSTF grade C, May 2018; update in progress). Men 70 and older: do not screen with PSA (grade D).' }
+];
+function pathwaysFor(key) {
+  const out = [];
+  for (const p of PATHWAYS) {
+    let best = 0; for (const pre of p.icd) if (key.startsWith(pre) && pre.length > best) best = pre.length;
+    if (best) out.push([best, p]);
+  }
+  // a specific pathway wins over a one-letter chapter match (e.g. cancer 'C'), but both stay if they are different topics
+  out.sort((a, b) => b[0] - a[0]);
+  return { pathways: out.map(x => x[1]), screening: SCREENING.filter(s => s.icd.some(pre => key.startsWith(pre))) };
+}
+function basisClass(b) { return /^Opened/.test(b) ? 'ok' : /^Recall/.test(b) ? 'low' : 'mid'; }
+function pathwayHTML(key) {
+  const { pathways, screening } = pathwaysFor(key);
+  if (!pathways.length && !screening.length) return '';
+  let h = '';
+  for (const p of pathways) {
+    h += `<div class="pw"><div class="pwh"><b>Draft pathway: ${esc(p.name)}</b><span class="pwb ${basisClass(p.basis)}" title="${esc(p.basis)}">${esc(p.basis.split(/[ (.;]/)[0])}</span></div>`;
+    if (p.rows) h += p.rows.map((t, i) => `<div class="pwr${i === 4 ? ' av' : ''}"><i>${PW_FIELDS[i]}</i>${esc(t)}</div>`).join('');
+    if (p.stages) h += p.stages.map(s => `<div class="pws"><u>${esc(s[0])}</u><div class="pwr"><i>Step</i>${esc(s[1])}</div><div class="pwr av"><i>Avoid</i>${esc(s[2])}</div>${s[3] !== 'None' ? `<div class="pwr"><i>Cigna or EviCore gate</i>${esc(s[3])}</div>` : ''}</div>`).join('');
+    h += `<div class="pwf">Basis: ${esc(p.basis)}.${p.note ? ' ' + esc(p.note) : ''}${p.src ? ` Source: <a href="${p.src[1]}" target="_blank" rel="noopener">${esc(p.src[0])}</a>.` : ''}</div></div>`;
+  }
+  for (const s of screening) h += `<div class="pw"><div class="pwh"><b>${esc(s.name)}</b><span class="pwb ok">Opened</span></div><div class="pwr">${esc(s.text)}</div></div>`;
+  return h + '<div class="pwd">Draft compiled from public guidelines. Not treatment advice and not reviewed by a clinician.</div>';
+}
+
 /* ===================================================================== STATE + UI */
 const $ = id => document.getElementById(id);
 const sevColor = s => SEV[s].color;
@@ -2160,9 +2387,9 @@ function render() {
     return `<div class="cond ${selected === it.uid ? 'sel' : ''}" data-uid="${it.uid}">
       <span class="dot" style="background:${col};color:${col}"></span>
       <div class="mid"><div class="nm"><span class="cd">${r.code}</span>${esc(titleOf(r))}</div>
-        <div class="sub">${r.type} · ${r.regions.map(x => REGION_NAMES[x]).join(', ')}</div>
+        <div class="sub">${r.type} · ${r.regions.map(x => REGION_NAMES[x]).join(', ')}${r.type !== 'CPT' && pathwaysFor(r.key).pathways.length ? ' · <span class="pwtag">pathway</span>' : ''}</div>
         ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
-        <div class="ab">${esc(r.group)}${it.side !== 'auto' ? ' · side set manually' : ''}</div></div>
+        <div class="ab">${esc(r.group)}${it.side !== 'auto' ? ' · side set manually' : ''}${r.type === 'CPT' ? '' : pathwayHTML(r.key)}</div></div>
       <button class="pill" data-sev="${it.uid}" style="color:${col};border-color:${col}66">${SEV[it.severity].label}</button>
       <button class="x" data-del="${it.uid}" title="Remove">×</button></div>`;
   }).join('') : '<div class="empty">No codes yet. Add ICD-10 or CPT codes below.</div>';
@@ -2182,6 +2409,7 @@ function render() {
 }
 
 $('list').addEventListener('click', e => {
+  if (e.target.closest('a')) return;
   const sev = e.target.closest('[data-sev]'), del = e.target.closest('[data-del]'), row = e.target.closest('.cond');
   if (sev) {
     const it = state.items.find(c => c.uid === +sev.dataset.sev);

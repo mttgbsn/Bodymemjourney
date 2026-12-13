@@ -8,6 +8,10 @@ Interactive 3D human body that lights up the areas affected by a member's ICD-10
 - Load codes through the panel, or in the address: `#codes=E11.65:moderate,I10:mild,M17.11,27447`
 - `src/` holds the readable source of the built-in fallback body (already embedded in `index.html`).
 
+## Clinical pathways
+
+Diagnosis codes with a matching pathway show a draft pathway card (who enters, first line, escalation, advanced care, what to avoid). These are compiled from public guidelines, are not treatment advice, and have not been reviewed by a clinician. Each card states how far its source was verified.
+
 ## 3D anatomy and attribution
 
 The page downloads the anatomical model at runtime from the [Acu361](https://github.com/Elwyn921/Acu361) project (data CC BY-SA 4.0), which adapts:
