@@ -1646,21 +1646,22 @@ const HIDE_RE = /penis|penile|scrot|testi(s|cular)|epididym|glans|prepuce|foresk
 const inGroinBox = c => Math.abs(c.x) < 0.05 && c.y > 0.715 && c.y < 0.845 && c.z > 0.02 && c.z < 0.13;
 const layerMeshes = {};
 let realistic = false, modelBase = null, muscleLoading = null, femaleMode = false;
-const LM = {};
+const LM = { organs: {} };
 const F_MALE_RE = /prostat|seminal|ejaculat|bulbourethral|deferens|spermatic|cremaster|testic/i;
 let JOINTS = null, SPINE_Y = { ct: 1.445, tl: 1.075 };
 
 let _gltfLoader = null;
 function gltfLoader() { if (!_gltfLoader) { _gltfLoader = new GLTFLoader(); _gltfLoader.setMeshoptDecoder(MeshoptDecoder);
   const dr = new DRACOLoader(); dr.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/libs/draco/gltf/'); _gltfLoader.setDRACOLoader(dr); } return _gltfLoader; }
-async function fetchBuf(url, onBytes) {
+async function fetchBuf(url, onBytes, maxBytes = Infinity) {
   const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 12000);
   let res; try { res = await fetch(url, { mode: 'cors', signal: ac.signal }); } finally { clearTimeout(timer); }
   if (!res.ok) throw new Error(res.status + ' ' + url);
   const total = +res.headers.get('content-length') || 0;
+  if (total > maxBytes) { ac.abort(); throw new Error('too large: ' + url); }
   if (!res.body || !res.body.getReader) { const b = await res.arrayBuffer(); onBytes?.(b.byteLength, b.byteLength); return b; }
   const reader = res.body.getReader(), chunks = []; let got = 0;
-  for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; onBytes?.(got, total); }
+  for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; if (got > maxBytes) { reader.cancel(); throw new Error('too large: ' + url); } onBytes?.(got, total); }
   const out = new Uint8Array(got); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; }
   return out.buffer;
 }
@@ -1864,9 +1865,15 @@ function addLayerMeshes(layer, meshes) {
     if (HIDDEN.has(m.name) || HIDE_RE.test(m.name) || (femaleMode && F_MALE_RE.test(m.name)) || (layer !== 'bone' && layer !== 'ligament' && inGroinBox(m.c)) || (layer === 'organ' && /omentum|peritone|mesenter|mesocolon|mesoappendix/i.test(m.name))) { m.geo.dispose(); continue; }
     if (femaleMode && layer === 'muscle') femaleMorph(m.geo, false);
     const { region, mat } = classify(layer, m);
-    const k = (region || '-') + '|' + mat;
-    if (!groups.has(k)) groups.set(k, { region, mat, geos: [] });
+    const ok = organKey(layer, ln, region, mat, m.c);
+    const k = (region || '-') + '|' + mat + '|' + (ok || '');
+    if (!groups.has(k)) groups.set(k, { region, mat, ok, geos: [] });
     groups.get(k).geos.push(m.geo);
+    if (ok) {
+      const o = (LM.organs[ok] ??= { box: new THREE.Box3(), sum: new THREE.Vector3(), n: 0, meshes: [], region, mat, layer });
+      m.geo.computeBoundingBox(); o.box.union(m.geo.boundingBox);
+      const q = m.geo.attributes.position; for (let i = 0; i < q.count; i += 3) { o.sum.x += q.getX(i); o.sum.y += q.getY(i); o.sum.z += q.getZ(i); o.n++; }
+    }
   }
   const list = (layerMeshes[layer] ??= []);
   for (const g of groups.values()) {
@@ -1878,6 +1885,7 @@ function addLayerMeshes(layer, meshes) {
     mesh.userData.layer = layer; mesh.userData.kind = g.mat;
     if (mesh.material.transparent) mesh.renderOrder = 5;
     scene.add(mesh); list.push(mesh);
+    if (g.ok) LM.organs[g.ok].meshes.push(mesh);
     if (g.region && REGION_NAMES[g.region]) addToRegion(g.region, mesh);
   }
 }
@@ -2051,7 +2059,7 @@ function addFemaleOrgans() {
    HuBMAP Human Reference Atlas 3D reference organs (Visible Human Female, CC BY 4.0).
    Each is tried at several published versions; anything that fails keeps its schematic shape. */
 const HRA_CDN = 'https://cdn.humanatlas.io/digital-objects/ref-organ/';
-const HRA_VERSIONS = ['v1.3', 'v1.2', 'v1.4', 'v1.1', 'v1.5', 'v1.0'];
+const HRA_VERSIONS = ['v1.2', 'v1.3'];
 async function loadHRA(objName, file) {
   for (const v of HRA_VERSIONS) {
     try {
@@ -2097,6 +2105,143 @@ async function upgradeFemaleOrgans() {
   F.mesh.geometry.dispose(); F.mesh.geometry = geo;
   const r = regions.reproductive; if (r && r.sprite) { geo.boundingBox.getCenter(r.anchor); r.sprite.position.copy(r.anchor); }
   return sides ? 'all' : 'uterus';
+}
+
+/* ===================================================================== HRA ORGAN SWAP
+   Scanned organs from the HuBMAP Human Reference Atlas 3D Reference Object Library
+   (Visible Human Male/Female; brain from the Allen Institute; large intestine from Stony
+   Brook). CC BY 4.0. Paths come from apps.humanatlas.io/api/v1/reference-organs.
+   Each is fitted to the position and size of the organ it replaces in the base model.   */
+function organKey(layer, ln, region, mat, c) {
+  const S = c.x >= 0 ? 'L' : 'R';
+  if (layer === 'organ') {
+    if (region === 'heart') return 'heart';
+    if (mat === 'liver') return 'liver';
+    if (mat === 'lung') return 'lungs';
+    if (mat === 'airway' && /trachea/.test(ln)) return 'trachea';
+    if (mat === 'kidney') return 'kidney' + S;
+    if (mat === 'pancreas') return 'pancreas';
+    if (mat === 'spleen') return 'spleen';
+    if (region === 'bladder' && /bladder/.test(ln)) return 'bladder';
+    if (/ureter/.test(ln)) return 'ureter' + S;
+    if (mat === 'intestine') return 'smallint';
+    if (mat === 'colon') return 'colon';
+    if (/thymus/.test(ln)) return 'thymus';
+    if (/prostat/.test(ln)) return 'prostate';
+  }
+  if (layer === 'nerve' && region === 'brain') return 'brain';
+  return null;
+}
+const HRA_SWAP = [   // [organ key, male path, female path]  (smallest and most visible first)
+  ['heart', 'heart-male/v1.3/assets/3d-vh-m-heart', 'heart-female/v1.3/assets/3d-vh-f-heart'],
+  ['kidneyL', 'kidney-male-left/v1.3/assets/3d-vh-m-kidney-l', 'kidney-female-left/v1.3/assets/3d-vh-f-kidney-l'],
+  ['kidneyR', 'kidney-male-right/v1.3/assets/3d-vh-m-kidney-r', 'kidney-female-right/v1.3/assets/3d-vh-f-kidney-r'],
+  ['liver', 'liver-male/v1.2/assets/3d-vh-m-liver', 'liver-female/v1.2/assets/3d-vh-f-liver'],
+  ['pancreas', 'pancreas-male/v1.3/assets/3d-vh-m-pancreas', 'pancreas-female/v1.3/assets/3d-vh-f-pancreas'],
+  ['spleen', 'spleen-male/v1.3/assets/3d-vh-m-spleen', 'spleen-female/v1.3/assets/3d-vh-f-spleen'],
+  ['bladder', 'urinary-bladder-male/v1.2/assets/3d-vh-m-urinary-bladder', 'urinary-bladder-female/v1.2/assets/3d-vh-f-urinary-bladder'],
+  ['ureterL', 'ureter-male-left/v1.2/assets/3d-vh-m-ureter-l', 'ureter-female-left/v1.2/assets/3d-vh-f-ureter-l'],
+  ['ureterR', 'ureter-male-right/v1.2/assets/3d-vh-m-ureter-r', 'ureter-female-right/v1.2/assets/3d-vh-f-ureter-r'],
+  ['prostate', 'prostate-male/v1.2/assets/3d-vh-m-prostate', null],
+  ['thymus', 'thymus-male/v1.3/assets/3d-vh-m-thymus', 'thymus-female/v1.3/assets/3d-vh-f-thymus'],
+  ['trachea', 'trachea-male/v1.1/assets/3d-vh-m-trachea', 'trachea-female/v1.1/assets/3d-vh-f-trachea'],
+  ['lungs', 'lung-male/v1.4/assets/3d-vh-m-lung', 'lung-female/v1.4/assets/3d-vh-f-lung'],
+  ['smallint', 'small-intestine-male/v1.2/assets/3d-vh-m-small-intestine', 'small-intestine-female/v1.2/assets/3d-vh-f-small-intestine'],
+  ['colon', 'large-intestine-male/v1.3/assets/3d-sbu-m-large-intestine', 'large-intestine-female/v1.3/assets/3d-sbu-f-large-intestine'],
+  ['brain', 'brain-male/v1.4/assets/3d-allen-m-brain', 'brain-female/v1.4/assets/3d-allen-f-brain']
+];
+const HRA_MAX_FILE = 16e6, HRA_MAX_VERTS = 900000, HRA_MAX_TOTAL = 3.2e6;
+let hraVerts = 0;
+async function hraGeometry(path) {
+  const gltf = await gltfLoader().parseAsync(await fetchBuf(HRA_CDN + path + '.glb', null, HRA_MAX_FILE), '');
+  gltf.scene.updateMatrixWorld(true);
+  const geos = []; let verts = 0;
+  gltf.scene.traverse(o => {
+    if (!o.isMesh) return;
+    const src = o.geometry, g = new THREE.BufferGeometry(), n = src.attributes.position.count;
+    const P = new Float32Array(n * 3), sp = src.attributes.position;
+    for (let i = 0; i < n; i++) { P[i * 3] = sp.getX(i); P[i * 3 + 1] = sp.getY(i); P[i * 3 + 2] = sp.getZ(i); }
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    let idx; if (src.index) idx = Uint32Array.from(src.index.array); else { idx = new Uint32Array(n); for (let i = 0; i < n; i++) idx[i] = i; }
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.applyMatrix4(o.matrixWorld); g.computeVertexNormals();
+    geos.push(g); verts += n;
+  });
+  gltf.scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); } });
+  if (!geos.length || verts > HRA_MAX_VERTS || hraVerts + verts > HRA_MAX_TOTAL) { geos.forEach(g => g.dispose()); throw new Error('skipped (size): ' + path); }
+  const geo = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+  hraVerts += verts;
+  return geo;
+}
+function centroidOf(geo) {
+  const p = geo.attributes.position, v = new THREE.Vector3(); let n = 0;
+  for (let i = 0; i < p.count; i += 3) { v.x += p.getX(i); v.y += p.getY(i); v.z += p.getZ(i); n++; }
+  return v.divideScalar(n || 1);
+}
+// place geo so its bounding box matches `box`; turn it half a turn about the vertical if that matches the original's lopsidedness better
+function fitToBox(geo, box, refCentroid) {
+  geo.computeBoundingBox();
+  const off = g => { const b = g.boundingBox, s = b.getSize(new THREE.Vector3()), c = centroidOf(g).sub(b.getCenter(new THREE.Vector3())); return new THREE.Vector2(c.x / (s.x || 1), c.z / (s.z || 1)); };
+  if (refCentroid) {
+    const ts = box.getSize(new THREE.Vector3()), tc = refCentroid.clone().sub(box.getCenter(new THREE.Vector3()));
+    const want = new THREE.Vector2(tc.x / (ts.x || 1), tc.z / (ts.z || 1)), have = off(geo);
+    if (want.length() > 0.02 && have.length() > 0.02 && want.dot(have) < 0) { geo.rotateY(Math.PI); geo.computeBoundingBox(); }
+  }
+  const b = geo.boundingBox, s = b.getSize(new THREE.Vector3()), t = box.getSize(new THREE.Vector3());
+  let k = [t.x / s.x, t.y / s.y, t.z / s.z]; const gm = Math.cbrt(k[0] * k[1] * k[2]);
+  if (Math.max(...k) / Math.min(...k) > 1.8) throw new Error('shape too different from the organ it would replace');
+  k = k.map(v => Math.min(gm * 1.25, Math.max(gm / 1.25, v)));        // keep the organ's own proportions within 25%
+  const c = b.getCenter(new THREE.Vector3()), tcn = box.getCenter(new THREE.Vector3());
+  geo.translate(-c.x, -c.y, -c.z); geo.scale(k[0], k[1], k[2]); geo.translate(tcn.x, tcn.y, tcn.z);
+  geo.computeBoundingBox(); geo.computeBoundingSphere();
+}
+function removeMesh(mesh) {
+  scene.remove(mesh);
+  for (const list of Object.values(layerMeshes)) { const i = list.indexOf(mesh); if (i >= 0) list.splice(i, 1); }
+  let i = pickables.indexOf(mesh); if (i >= 0) pickables.splice(i, 1);
+  const r = regions[mesh.userData.region];
+  if (r) { i = r.meshes.indexOf(mesh); if (i >= 0) r.meshes.splice(i, 1); if (!r.meshes.some(m => m.material === mesh.material)) { i = r.mats.indexOf(mesh.material); if (i >= 0) r.mats.splice(i, 1); } }
+  mesh.geometry.dispose();
+}
+function addOrganMesh(geo, matKey, region, layer) {
+  const mesh = new THREE.Mesh(geo, organMat(matKey));
+  mesh.userData.layer = layer; mesh.userData.kind = matKey; mesh.userData.hra = true;
+  if (mesh.material.transparent) mesh.renderOrder = 5;
+  scene.add(mesh); (layerMeshes[layer] ??= []).push(mesh);
+  if (region && REGION_NAMES[region]) addToRegion(region, mesh);
+  return mesh;
+}
+async function swapHRAOrgans(onStatus) {
+  const col = femaleMode ? 2 : 1; let done = 0, tried = 0;
+  const jobs = HRA_SWAP.filter(j => j[col] && LM.organs[j[0]] && LM.organs[j[0]].meshes.length);
+  for (const [key, , ] of jobs) {
+    const path = HRA_SWAP.find(j => j[0] === key)[col], o = LM.organs[key];
+    tried++; onStatus?.(done, tried, jobs.length);
+    try {
+      const geo = await hraGeometry(path);
+      fitToBox(geo, o.box, o.n ? o.sum.clone().divideScalar(o.n) : null);
+      o.meshes.forEach(removeMesh); o.meshes = [addOrganMesh(geo, o.mat, o.region, o.layer)];
+      done++; setMode(mode); render();
+    } catch (e) { console.info('HRA organ not used:', key, e.message); }
+    await new Promise(r => setTimeout(r, 0));
+  }
+  if (femaleMode) {
+    // mammary gland: one side is loaded and mirrored for the other, placed inside the reshaped breast
+    try {
+      const gl = await hraGeometry('mammary-gland-female-left/v1.1/assets/3d-vh-f-mammary-gland-l');
+      gl.computeBoundingBox(); const s = gl.boundingBox.getSize(new THREE.Vector3()), k = Math.max(s.x, s.y, s.z) > 5 ? 0.001 : 1;
+      const old = regions.breast ? regions.breast.meshes.slice() : [];
+      for (const sd of [1, -1]) {
+        const g = gl.clone(); if (sd < 0) { g.scale(-1, 1, 1); const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; } g.computeVertexNormals(); }
+        const front = LM.breastFront?.[sd] ?? ((LM.sternum?.z ?? 0.085) + 0.05), size = new THREE.Vector3(s.x, s.y, s.z).multiplyScalar(k * 0.8);
+        const c = new THREE.Vector3(sd * 0.098, 1.235, front - 0.004 - size.z / 2);
+        fitToBox(g, new THREE.Box3(c.clone().sub(size.clone().multiplyScalar(0.5)), c.clone().add(size.clone().multiplyScalar(0.5))), null);
+        addOrganMesh(g, 'gland', 'breast', 'organ');
+      }
+      old.forEach(removeMesh); done++; setMode(mode); render();
+    } catch (e) { console.info('HRA mammary gland not used:', e.message); }
+  }
+  return done;
 }
 async function loadFemaleSkin() {
   let gltf = null;
@@ -2779,6 +2924,13 @@ tick();
   setMode(mode);
   render();
   $('loading')?.remove();
+  if (ok && !/hra=off/.test(location.hash)) {
+    const tag = $('modelTag').textContent;
+    swapHRAOrgans((d, t, n) => { $('modelTag').textContent = tag + ' · loading scanned organs ' + t + '/' + n; }).then(n => {
+      $('modelTag').textContent = tag + (n ? ' · ' + n + ' scanned organs (Human Reference Atlas)' : '');
+      if (n) $('attrib').innerHTML += ' Scanned organs: <a href="https://apps.humanatlas.io/kg-explorer/?do=ref-organ" target="_blank" rel="noopener">HuBMAP Human Reference Atlas 3D Reference Object Library</a> (Kristen Browne, Heidi Schlehlein and contributors; CC BY 4.0), resized and repositioned.';
+    }).catch(e => console.warn(e));
+  }
 })().catch(err => { $('lmsg').textContent = 'Could not build the 3D model: ' + err.message; console.error(err); });
 </script>
 </body>

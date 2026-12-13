@@ -21,6 +21,8 @@ The page downloads the anatomical model at runtime from the [Acu361](https://git
 
 The female view (Male/Female switch, or `&sex=F` in the address) uses the same detailed anatomy. The body surface is reshaped into a female figure, male reproductive structures are removed, and illustrative female reproductive organs and breast glands are added. Where they can be downloaded, the uterus, ovaries and fallopian tubes are replaced by the [HuBMAP Human Reference Atlas 3D reference organs](https://apps.humanatlas.io/kg-explorer/?do=ref-organ) (Visible Human Female; Kristen Browne and Heidi Schlehlein; CC BY 4.0), repositioned to fit.
 
+In both views, organs are replaced where possible by scanned organs from the [HuBMAP Human Reference Atlas 3D Reference Object Library](https://apps.humanatlas.io/kg-explorer/?do=ref-organ) (CC BY 4.0), resized and repositioned to fit: heart, lungs, liver, kidneys, pancreas, spleen, bladder, ureters, intestines, trachea, thymus, brain, prostate and, for the female view, mammary gland. Add `&hra=off` to the address to turn this off.
+
 If a model cannot be downloaded, the page falls back to a simpler built-in body.
 
 Illustrative visualization only. Not a diagnostic tool. CPT descriptors are not included (licensed by the AMA).
