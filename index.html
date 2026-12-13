@@ -2011,7 +2011,7 @@ function addFemaleOrgans() {
     const geo = mergeGeometries(geos.map(g => { const o = new THREE.BufferGeometry(); o.setAttribute('position', g.attributes.position); o.setAttribute('normal', g.attributes.normal); return o; }), false);
     geo.computeBoundingSphere();
     const m = new THREE.Mesh(geo, organMat(matKey)); m.userData.layer = 'organ'; m.userData.kind = matKey;
-    scene.add(m); list.push(m); addToRegion(region, m);
+    scene.add(m); list.push(m); addToRegion(region, m); return m;
   };
   const tube = (pts, r, seg = 40) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg, r, 8).toNonIndexed();
   // ---- uterus, cervix, vagina, tubes, ovaries (placed above and behind the bladder)
@@ -2019,9 +2019,9 @@ function addFemaleOrgans() {
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...tilt));
   const local = (x, y, z) => V(x, y, z).applyQuaternion(q).add(u);
   const prof = [[0.0001, -0.042], [0.0105, -0.042], [0.012, -0.03], [0.0098, -0.019], [0.0125, -0.009], [0.02, 0.006], [0.0245, 0.019], [0.0225, 0.03], [0.013, 0.0375], [0.0001, 0.0395]].map(([r, y]) => new THREE.Vector2(r, y));
-  const repro = [place(new THREE.LatheGeometry(prof, 40), u, tilt, V(1, 1, 0.68))];
+  const uterusG = [place(new THREE.LatheGeometry(prof, 40), u, tilt, V(1, 1, 0.68))], vagG = [], repro = [];
   const cx = local(0, -0.04, 0);
-  repro.push(tube([cx, cx.clone().add(V(0, -0.022, 0.005)), cx.clone().add(V(0, -0.045, 0.012))], 0.0095, 30));
+  vagG.push(tube([cx, cx.clone().add(V(0, -0.022, 0.005)), cx.clone().add(V(0, -0.045, 0.012))], 0.0095, 30));
   for (const sd of [1, -1]) {
     const ov = local(sd * 0.055, 0.012, -0.022);
     repro.push(bumpy(place(new THREE.SphereGeometry(1, 28, 20), ov, [0, 0, sd * 0.5], V(0.0155, 0.0098, 0.0085)), 0.0009, 900));
@@ -2033,7 +2033,7 @@ function addFemaleOrgans() {
     for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; repro.push(tube([end, end.clone().add(V(Math.cos(a) * 0.004, -0.004, Math.sin(a) * 0.004)), end.clone().add(V(Math.cos(a) * 0.007, -0.009, Math.sin(a) * 0.007))], 0.0009, 8)); }
     repro.push(tube([local(sd * 0.021, 0.022, -0.002), ov.clone().add(V(-sd * 0.012, 0, 0))], 0.0013, 10));   // ovarian ligament
   }
-  add(repro, 'repro', 'reproductive');
+  LM.fem = { mesh: add([...uterusG, ...vagG, ...repro], 'repro', 'reproductive'), uterusG, vagG, sideG: repro, u, cx };
   // ---- breast glands: lobes draining through ducts to the nipple, inside the breast
   for (const sd of [1, -1]) {
     const front = LM.breastFront?.[sd] ?? ((LM.sternum?.z ?? 0.085) + 0.05);
@@ -2045,6 +2045,58 @@ function addFemaleOrgans() {
     }
     add(parts, 'gland', 'breast');
   }
+}
+
+/* Replace the schematic uterus, ovaries and fallopian tubes with the scanned ones from the
+   HuBMAP Human Reference Atlas 3D reference organs (Visible Human Female, CC BY 4.0).
+   Each is tried at several published versions; anything that fails keeps its schematic shape. */
+const HRA_CDN = 'https://cdn.humanatlas.io/digital-objects/ref-organ/';
+const HRA_VERSIONS = ['v1.3', 'v1.2', 'v1.4', 'v1.1', 'v1.5', 'v1.0'];
+async function loadHRA(objName, file) {
+  for (const v of HRA_VERSIONS) {
+    try {
+      const gltf = await gltfLoader().parseAsync(await fetchBuf(`${HRA_CDN}${objName}/${v}/assets/${file}.glb`), '');
+      gltf.scene.updateMatrixWorld(true);
+      const geos = [];
+      gltf.scene.traverse(o => {
+        if (!o.isMesh) return;
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', o.geometry.attributes.position.clone());
+        if (o.geometry.attributes.normal) g.setAttribute('normal', o.geometry.attributes.normal.clone());
+        if (o.geometry.index) g.setIndex(o.geometry.index.clone());
+        g.applyMatrix4(o.matrixWorld); if (!g.attributes.normal) g.computeVertexNormals();
+        geos.push(g.index ? g.toNonIndexed() : g);
+      });
+      if (geos.length) return geos;
+    } catch (e) {}
+  }
+  return null;
+}
+async function upgradeFemaleOrgans() {
+  const F = LM.fem; if (!F) return false;
+  const ut = await loadHRA('uterus-female', '3d-vh-f-uterus');
+  if (!ut) return false;
+  const [ovL, ovR, ftL, ftR] = await Promise.all([loadHRA('ovary-female-left', '3d-vh-f-ovary-l'), loadHRA('ovary-female-right', '3d-vh-f-ovary-r'),
+    loadHRA('fallopian-tube-female-left', '3d-vh-f-fallopian-tube-l'), loadHRA('fallopian-tube-female-right', '3d-vh-f-fallopian-tube-r')]);
+  const sides = ovL && ovR && ftL && ftR ? [...ovL, ...ovR, ...ftL, ...ftR] : null;
+  const box = new THREE.Box3(); for (const g of ut) { g.computeBoundingBox(); box.union(g.boundingBox); }
+  const size = box.getSize(new THREE.Vector3()), big = Math.max(size.x, size.y, size.z);
+  const k = big > 5 ? 0.001 : big > 0.5 ? 0.01 : 1;            // mm, cm or m
+  if (big * k < 0.03 || big * k > 0.25) return false;          // not a plausible uterus size
+  const c = box.getCenter(new THREE.Vector3()).multiplyScalar(k);
+  const m = new THREE.Matrix4().makeTranslation(F.u.x - c.x, F.u.y - c.y, F.u.z - c.z).multiply(new THREE.Matrix4().makeScale(k, k, k));
+  [...ut, ...(sides || [])].forEach(g => g.applyMatrix4(m));
+  // re-seat the vagina under the lowest part of the scanned uterus
+  let lo = Infinity; for (const g of ut) { g.computeBoundingBox(); lo = Math.min(lo, g.boundingBox.min.y); }
+  const low = new THREE.Vector3(); let n = 0;
+  for (const g of ut) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) < lo + 0.006) { low.x += p.getX(i); low.y += p.getY(i); low.z += p.getZ(i); n++; } }
+  if (n) { low.divideScalar(n); const d = low.sub(F.cx); F.vagG.forEach(g => g.translate(d.x, d.y, d.z)); }
+  const strip = g => { const o = new THREE.BufferGeometry(); o.setAttribute('position', g.attributes.position); o.setAttribute('normal', g.attributes.normal); return o; };
+  const geo = mergeGeometries([...ut, ...F.vagG, ...(sides || F.sideG)].map(strip), false);
+  geo.computeBoundingSphere(); geo.computeBoundingBox();
+  F.mesh.geometry.dispose(); F.mesh.geometry = geo;
+  const r = regions.reproductive; if (r && r.sprite) { geo.boundingBox.getCenter(r.anchor); r.sprite.position.copy(r.anchor); }
+  return sides ? 'all' : 'uterus';
 }
 async function loadFemaleSkin() {
   let gltf = null;
@@ -2709,6 +2761,11 @@ tick();
   if (okF) {
     $('modelTag').textContent = 'Anatomical model: Z-Anatomy / BodyParts3D, female organs added';
     $('attrib').innerHTML = ' 3D anatomy: <a href="https://www.z-anatomy.com" target="_blank" rel="noopener">Z-Anatomy</a> (CC BY-SA 4.0) and BodyParts3D © DBCLS (CC BY-SA 2.1 JP), prepared by <a href="https://github.com/Elwyn921/Acu361" target="_blank" rel="noopener">Acu361</a>; body surface reshaped and female reproductive organs and breast glands added for this page (illustrative).';
+    upgradeFemaleOrgans().then(got => {
+      if (!got) return;
+      $('attrib').innerHTML += ' ' + (got === 'all' ? 'Uterus, ovaries and fallopian tubes' : 'Uterus') + ': <a href="https://apps.humanatlas.io/kg-explorer/?do=ref-organ" target="_blank" rel="noopener">HuBMAP Human Reference Atlas 3D reference organs</a> by Kristen Browne and Heidi Schlehlein (CC BY 4.0), repositioned.';
+      applyFocus();
+    }).catch(e => console.warn(e));
   } else if (ok) {
     $('modelTag').textContent = 'Anatomical model: Z-Anatomy / BodyParts3D';
     $('attrib').innerHTML = ' 3D anatomy: <a href="https://www.z-anatomy.com" target="_blank" rel="noopener">Z-Anatomy</a> (CC BY-SA 4.0) and BodyParts3D © DBCLS (CC BY-SA 2.1 JP), prepared by the <a href="https://github.com/Elwyn921/Acu361" target="_blank" rel="noopener">Acu361</a> project.';
